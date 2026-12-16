@@ -1,0 +1,967 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  BarChart, Bar, CartesianGrid,
+} from 'recharts';
+import { EXTRA_EXERCISES, SEED_TEMPLATES } from './seedData';
+import type {
+  ScheduledSession, SetRecord, SetType, Template, TemplateExercise, WorkoutSession,
+} from './types';
+import {
+  autoFinishEndedAt, computePRs, effectiveWeightKg, generateSchedule,
+  lastSetsForExercise, prefillPlanFromHistory, propagateSetToRemaining,
+  scheduleKey, sessionDurationMin, setVolumeKg, shouldAutoFinish, weeklyStats,
+} from './logic';
+import {
+  flushSyncQueue, loadQueue, loadSchedule, loadSessions, pullRemoteSessions,
+  queueSessionSync, saveSchedule, saveSessions, uuid,
+} from './store';
+import { getSupabase, isSupabaseConfigured } from './supabaseClient';
+import { loadEffectsEnabled } from './effects';
+import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
+import { loadBodyWeightKg, loadProfile, weeklyPlanFromProfile } from './profile';
+import {
+  MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
+  weightModeForSlug,
+  type LibraryExercise, type MuscleGroup,
+} from './library';
+
+type Tab = 'today' | 'history' | 'progress';
+
+const SET_TYPE_LABEL: Record<SetType, string> = {
+  warmup: '暖身', normal: '正式', failure: '力竭', drop: '遞減',
+};
+
+// 完成這組的 ✨ 效果：粒子位移（px）與延遲，固定陣列避免每次 render 亂跳
+const SPARKLES: { dx: number; dy: number; delay: number; size: number; char: string }[] = [
+  { dx: -90, dy: -46, delay: 0, size: 18, char: '✨' },
+  { dx: -52, dy: -68, delay: 40, size: 14, char: '✦' },
+  { dx: -14, dy: -78, delay: 0, size: 20, char: '✨' },
+  { dx: 26, dy: -70, delay: 60, size: 13, char: '✦' },
+  { dx: 64, dy: -56, delay: 20, size: 17, char: '✨' },
+  { dx: 96, dy: -30, delay: 50, size: 13, char: '✦' },
+  { dx: -104, dy: -8, delay: 70, size: 12, char: '✦' },
+  { dx: 108, dy: 4, delay: 10, size: 15, char: '✨' },
+  { dx: -38, dy: -34, delay: 90, size: 11, char: '✦' },
+  { dx: 44, dy: -26, delay: 80, size: 12, char: '✨' },
+];
+
+// 每完成一個動作的鼓勵語，依動作順序輪替不重複
+const ENCOURAGEMENTS: string[] = [
+  '漂亮，這個動作拿下了，節奏保持住！',
+  '穩！照這個狀態往下一個動作推進。',
+  '做得好，肌肉已經熱開了，繼續！',
+  '這一關過了，下一關一樣穩穩來。',
+  '很好，呼吸調整一下，準備下一個動作。',
+  '進度在走，你的狀態比想像中好，繼續！',
+  '完成！不要停太久，趁熱打鐵。',
+  '紮實的一組組累積起來了，往下一個邁進。',
+  '漂亮收尾，下一個動作也這樣處理。',
+  '很好，這就是訓練該有的樣子，繼續！',
+  '又完成一個，離收工越來越近了。',
+  '穩住核心、保持專注，下一個動作開始！',
+];
+
+// 完成訓練的 👏：水平位置（%）、延遲、大小，固定陣列
+const CLAPS: { left: number; delay: number; size: number }[] = [
+  { left: 4, delay: 0, size: 30 }, { left: 12, delay: 180, size: 24 },
+  { left: 20, delay: 60, size: 36 }, { left: 28, delay: 300, size: 26 },
+  { left: 36, delay: 120, size: 32 }, { left: 44, delay: 420, size: 24 },
+  { left: 52, delay: 40, size: 38 }, { left: 60, delay: 240, size: 27 },
+  { left: 68, delay: 90, size: 33 }, { left: 76, delay: 360, size: 25 },
+  { left: 84, delay: 150, size: 35 }, { left: 92, delay: 480, size: 28 },
+  { left: 8, delay: 560, size: 26 }, { left: 24, delay: 640, size: 30 },
+  { left: 40, delay: 540, size: 25 }, { left: 56, delay: 700, size: 31 },
+  { left: 72, delay: 600, size: 26 }, { left: 88, delay: 740, size: 30 },
+];
+
+const ALL_EXERCISES: TemplateExercise[] = (() => {
+  const map = new Map<string, TemplateExercise>();
+  for (const t of SEED_TEMPLATES) for (const e of t.exercises) {
+    if (!map.has(e.exerciseSlug)) map.set(e.exerciseSlug, e);
+  }
+  for (const e of EXTRA_EXERCISES) {
+    if (!map.has(e.exerciseSlug)) map.set(e.exerciseSlug, e);
+  }
+  return [...map.values()];
+})();
+
+const LIBRARY: LibraryExercise[] = buildLibrary(ALL_EXERCISES);
+
+function findTemplate(list: Template[], slug: string): Template {
+  return list.find((t) => t.slug === slug) ?? list[0] ?? SEED_TEMPLATES[0];
+}
+
+const GuidedWorkout: React.FC = () => {
+  const [tab, setTab] = useState<Tab>('today');
+  const [templates, setTemplates] = useState<Template[]>(SEED_TEMPLATES);
+  const [sessions, setSessions] = useState<WorkoutSession[]>(() => loadSessions());
+  const [schedule, setSchedule] = useState<ScheduledSession[]>(() => loadSchedule());
+  const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [authForm, setAuthForm] = useState({ email: '', password: '' });
+  const [authMsg, setAuthMsg] = useState('');
+  const [restLeft, setRestLeft] = useState<number | null>(null);
+  const [swapOpen, setSwapOpen] = useState(false);
+  const [swapTab, setSwapTab] = useState<'推薦' | MuscleGroup>('推薦');
+  const [swapQuery, setSwapQuery] = useState('');
+  const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
+  const [trendSlug, setTrendSlug] = useState<string>(ALL_EXERCISES[0]?.exerciseSlug ?? '');
+  const [sparkleBurst, setSparkleBurst] = useState<number | null>(null);
+  const [clapBurst, setClapBurst] = useState<number | null>(null);
+  const [toast, setToast] = useState<{ id: number; title: string; body: string } | null>(null);
+  const restTimer = useRef<number | null>(null);
+  const sparkleTimer = useRef<number | null>(null);
+  const clapTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
+
+  const active = sessions.find((s) => s.status === 'active') ?? null;
+  const completed = useMemo(
+    () => sessions.filter((s) => s.status === 'completed')
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+    [sessions],
+  );
+
+  // 排程自動產生未來 4 週（規格第 4 段）
+  useEffect(() => {
+    setSchedule((prev) => {
+      const keys = new Set(prev.map(scheduleKey));
+      const profile = loadProfile();
+      const added = generateSchedule(
+        new Date(), 4, keys, weeklyPlanFromProfile(profile), profile.trainingTime,
+      );
+      if (!added.length) return prev;
+      const next = [...prev, ...added].sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
+      saveSchedule(next);
+      return next;
+    });
+  }, []);
+
+  // Auth 狀態
+  useEffect(() => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    const syncBothWays = async () => {
+      await tryFlush();
+      const merged = await pullRemoteSessions(loadSessions());
+      if (merged) setSessions(merged);
+      // 課表改讀資料庫 templates（參數化）；無資料時維持內建範例課表
+      try {
+        const { data: tplRows } = await supabase
+          .from('templates').select('*').order('slug');
+        if (tplRows?.length) {
+          const { data: exRows } = await supabase
+            .from('template_exercises').select('*').order('sort_order');
+          const loaded: Template[] = tplRows.map((t) => ({
+            slug: t.slug,
+            title: t.title,
+            titleZh: t.title_zh,
+            movemateWorkoutId: t.movemate_workout_id ?? '',
+            exercises: (exRows ?? [])
+              .filter((e) => e.template_id === t.id)
+              .map((e) => ({
+                exerciseSlug: e.exercise_slug,
+                nameEn: e.name_en,
+                nameZh: e.name_zh,
+                category: e.category ?? '',
+                notesZh: e.notes_zh ?? '',
+                tempo: e.tempo ?? '',
+                restSeconds: e.rest_seconds,
+                supersetGroup: e.superset_group,
+                sortOrder: e.sort_order,
+                sets: e.planned_sets ?? [],
+              })),
+          })).filter((t) => t.exercises.length > 0);
+          if (loaded.length) setTemplates(loaded);
+        }
+      } catch {
+        // 讀不到課表維持內建範例
+      }
+    };
+    supabase.auth.getUser().then(({ data }) => {
+      setUserEmail(data.user?.email ?? null);
+      if (data.user) void syncBothWays();
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      setUserEmail(session?.user?.email ?? null);
+      if (session) void syncBothWays();
+    });
+    return () => sub.subscription.unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persist = useCallback((next: WorkoutSession[]) => {
+    setSessions(next);
+    saveSessions(next);
+  }, []);
+
+  const tryFlush = useCallback(async () => {
+    const done = await flushSyncQueue();
+    setQueueCount(loadQueue().length);
+    if (done.length) {
+      setSessions((prev) => {
+        const next = prev.map((s) =>
+          done.includes(s.id) ? { ...s, syncedAt: new Date().toISOString() } : s);
+        saveSessions(next);
+        return next;
+      });
+    }
+  }, []);
+
+  // 網路恢復時補送同步佇列
+  useEffect(() => {
+    const onOnline = () => void tryFlush();
+    window.addEventListener('online', onOnline);
+    void tryFlush();
+    return () => window.removeEventListener('online', onOnline);
+  }, [tryFlush]);
+
+  const updateActive = useCallback((updater: (s: WorkoutSession) => WorkoutSession) => {
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.status === 'active' ? updater(s) : s));
+      saveSessions(next);
+      return next;
+    });
+  }, []);
+
+  const startSession = (templateSlug: string, scheduledId: string | null) => {
+    const t = findTemplate(templates, templateSlug);
+    const session: WorkoutSession = {
+      id: uuid(),
+      templateSlug: t.slug,
+      title: t.title,
+      titleZh: t.titleZh,
+      scheduledId,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+      status: 'active',
+      sets: [],
+      cursorExercise: 0,
+      cursorSet: 0,
+      // 開練即把上次同動作紀錄預填進各組空格
+      plan: prefillPlanFromHistory(
+        JSON.parse(JSON.stringify(t.exercises)) as TemplateExercise[], sessions),
+      syncedAt: null,
+    };
+    persist([...sessions, session]);
+    queueSessionSync(session);
+    setQueueCount(loadQueue().length);
+    void tryFlush();
+  };
+
+  // 休息倒數以「結束時間戳」為準，不用 setInterval 逐秒遞減：
+  // iOS 螢幕鎖定／切到背景時 JS 計時器會被凍結，逐秒遞減會暫停；
+  // 改存結束時間後，回到畫面立刻算出正確剩餘秒數（或已結束）。
+  // 結束時間也存 localStorage，重新整理或 app 被系統回收後仍可還原。
+  const REST_END_KEY = 'ft2_rest_ends_at';
+  const restEndsAt = useRef<number | null>(null);
+  const restWasHidden = useRef(false);
+  const wakeLock = useRef<{ release: () => Promise<void> } | null>(null);
+
+  const requestWakeLock = useCallback(async () => {
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock && !wakeLock.current) {
+        wakeLock.current = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // 不支援或被拒絕就放棄，不影響倒數本身
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(() => {
+    void wakeLock.current?.release().catch(() => undefined);
+    wakeLock.current = null;
+  }, []);
+
+  const clearRest = useCallback(() => {
+    if (restTimer.current) window.clearInterval(restTimer.current);
+    restTimer.current = null;
+    restEndsAt.current = null;
+    restWasHidden.current = false;
+    localStorage.removeItem(REST_END_KEY);
+    setRestLeft(null);
+    releaseWakeLock();
+  }, [releaseWakeLock]);
+
+  const tickRest = useCallback(() => {
+    if (restEndsAt.current === null) return;
+    const leftMs = restEndsAt.current - Date.now();
+    if (leftMs <= 0) {
+      const wasHidden = restWasHidden.current;
+      clearRest();
+      if (loadRestVibrate()) navigator.vibrate?.([200, 100, 200]);
+      if (wasHidden) {
+        setToast({
+          id: Date.now(),
+          title: '⏰ 休息結束',
+          body: '休息時間已到，開始下一組吧！',
+        });
+        if (toastTimer.current) window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+      }
+      return;
+    }
+    setRestLeft(Math.ceil(leftMs / 1000));
+  }, [clearRest]);
+
+  const startRest = useCallback((seconds: number) => {
+    restEndsAt.current = Date.now() + seconds * 1000;
+    restWasHidden.current = false;
+    localStorage.setItem(REST_END_KEY, String(restEndsAt.current));
+    if (restTimer.current) window.clearInterval(restTimer.current);
+    restTimer.current = window.setInterval(tickRest, 250);
+    tickRest();
+    void requestWakeLock(); // 休息期間保持螢幕亮著，避免自動鎖定
+  }, [tickRest, requestWakeLock]);
+
+  const extendRest = useCallback((seconds: number) => {
+    if (restEndsAt.current === null) return;
+    restEndsAt.current += seconds * 1000;
+    localStorage.setItem(REST_END_KEY, String(restEndsAt.current));
+    tickRest();
+  }, [tickRest]);
+
+  // 還原未結束的休息（重新整理／app 被回收後）＋回到畫面時立即校正
+  useEffect(() => {
+    const saved = Number(localStorage.getItem(REST_END_KEY) ?? '');
+    if (saved > Date.now()) {
+      restEndsAt.current = saved;
+      restTimer.current = window.setInterval(tickRest, 250);
+      tickRest();
+    } else if (saved) {
+      localStorage.removeItem(REST_END_KEY);
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') {
+        if (restEndsAt.current !== null) restWasHidden.current = true;
+        wakeLock.current = null; // 系統會自動釋放，回到前景需重新申請
+      } else if (restEndsAt.current !== null) {
+        tickRest();
+        void requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [tickRest, requestWakeLock]);
+
+  // 目前組的輸入狀態
+  const curExercise = active?.plan[active.cursorExercise] ?? null;
+  const curPlanned = curExercise?.sets[active?.cursorSet ?? 0] ?? null;
+  const lastSets = useMemo(
+    () => (curExercise ? lastSetsForExercise(sessions, curExercise.exerciseSlug, active?.id) : []),
+    [sessions, curExercise, active?.id],
+  );
+  const lastSet = lastSets[active?.cursorSet ?? 0] ?? lastSets[lastSets.length - 1] ?? null;
+
+  const [input, setInput] = useState({ weight: '', left: '', right: '', reps: '', rpe: '', setType: 'normal' as SetType, notes: '' });
+  const inputKey = active ? `${active.id}-${active.cursorExercise}-${active.cursorSet}` : '';
+  const lastInputKey = useRef('');
+  useEffect(() => {
+    if (!active || !curExercise || lastInputKey.current === inputKey) return;
+    lastInputKey.current = inputKey;
+    const isDumbbellPair = curPlanned?.targetWeightLeftKg != null;
+    // 計畫空格已含上次紀錄與本次打勾套入值，優先於上次紀錄顯示
+    setInput({
+      weight: String(curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? ''),
+      left: String(curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg ?? ''),
+      right: String(curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg ?? ''),
+      reps: String(curPlanned?.targetReps ?? lastSet?.reps ?? ''),
+      rpe: '',
+      setType: 'normal',
+      notes: '',
+    });
+    void isDumbbellPair;
+  }, [inputKey, active, curExercise, curPlanned, lastSet]);
+
+  const completeSet = () => {
+    if (!active || !curExercise) return;
+    const isPair = curPlanned?.targetWeightLeftKg != null || input.left !== '' || input.right !== '';
+    const record: SetRecord = {
+      id: uuid(),
+      exerciseSlug: curExercise.exerciseSlug,
+      exerciseNameZh: curExercise.nameZh,
+      exerciseNameEn: curExercise.nameEn,
+      setIndex: active.cursorSet,
+      weightKg: isPair ? null : (input.weight === '' ? null : Number(input.weight)),
+      weightLeftKg: isPair && input.left !== '' ? Number(input.left) : null,
+      weightRightKg: isPair && input.right !== '' ? Number(input.right) : null,
+      reps: input.reps === '' ? null : Number(input.reps),
+      durationSec: curPlanned?.targetDurationSec ?? null,
+      rpe: input.rpe === '' ? null : Number(input.rpe),
+      setType: input.setType,
+      notes: input.notes,
+      completedAt: new Date().toISOString(),
+    };
+    let nextEx = active.cursorExercise;
+    let nextSet = active.cursorSet + 1;
+    const exerciseDone = nextSet >= curExercise.sets.length;
+    if (exerciseDone) { nextEx += 1; nextSet = 0; }
+    const updated: WorkoutSession = {
+      ...active,
+      // 打勾後把本組重量與次數套入同動作後續空格
+      plan: propagateSetToRemaining(active.plan, active.cursorExercise, active.cursorSet, record),
+      sets: [...active.sets, record],
+      cursorExercise: Math.min(nextEx, active.plan.length - 1),
+      cursorSet: nextEx >= active.plan.length ? curExercise.sets.length : nextSet,
+    };
+    updateActive(() => updated);
+    if (loadEffectsEnabled()) {
+      setSparkleBurst(Date.now());
+      if (sparkleTimer.current) window.clearTimeout(sparkleTimer.current);
+      sparkleTimer.current = window.setTimeout(() => setSparkleBurst(null), 900);
+      // 完成一個動作（最後一組）→ 鼓勵語提示
+      if (exerciseDone) {
+        const doneExercises = active.cursorExercise + 1;
+        const totalExercises = active.plan.length;
+        const nextExercise = active.plan[nextEx];
+        setToast({
+          id: Date.now(),
+          title: `✓ ${curExercise.nameZh} 完成（${doneExercises}／${totalExercises}）`,
+          body: nextExercise
+            ? `${ENCOURAGEMENTS[active.cursorExercise % ENCOURAGEMENTS.length]} 下一個：${nextExercise.nameZh}`
+            : '全部動作完成！按「完成訓練」收工，辛苦了！',
+        });
+        if (toastTimer.current) window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+      }
+    }
+    queueSessionSync(updated);
+    setQueueCount(loadQueue().length);
+    void tryFlush();
+    if (nextEx < active.plan.length) startRest(curExercise.restSeconds);
+  };
+
+  const jumpTo = (exIdx: number) => {
+    if (!active) return;
+    const doneCount = active.sets.filter(
+      (s) => s.exerciseSlug === active.plan[exIdx].exerciseSlug).length;
+    updateActive((s) => ({
+      ...s, cursorExercise: exIdx,
+      cursorSet: Math.min(doneCount, s.plan[exIdx].sets.length - 1),
+    }));
+    lastInputKey.current = '';
+  };
+
+  const addSet = () => {
+    if (!active || !curExercise) return;
+    updateActive((s) => {
+      const plan = s.plan.map((e, i) => i === s.cursorExercise
+        ? { ...e, sets: [...e.sets, { ...e.sets[e.sets.length - 1] }] } : e);
+      return { ...s, plan };
+    });
+  };
+
+  const swapExercise = (entry: LibraryExercise) => {
+    if (!active) return;
+    updateActive((s) => {
+      const plan = s.plan.map((e, i) => i === s.cursorExercise
+        ? prefillPlanFromHistory(
+          [{ ...toTemplateExercise(entry, e.sets.length), sortOrder: e.sortOrder, supersetGroup: e.supersetGroup }],
+          sessions,
+        )[0]
+        : e);
+      return { ...s, plan, cursorSet: 0 };
+    });
+    lastInputKey.current = '';
+    setSwapOpen(false);
+    setSwapQuery('');
+    setSwapTab('推薦');
+  };
+
+  const completeSession = useCallback((done: WorkoutSession, celebrate: boolean) => {
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === done.id ? done : s));
+      saveSessions(next);
+      return next;
+    });
+    if (done.scheduledId) {
+      setSchedule((prev) => {
+        const next = prev.map((sc) => sc.id === done.scheduledId
+          ? { ...sc, status: 'completed' as const } : sc);
+        saveSchedule(next);
+        return next;
+      });
+    }
+    // 寫入 Supabase 後，Muse 的晚間同步排程會主動把彙總記錄到核心運算
+    queueSessionSync(done);
+    setQueueCount(loadQueue().length);
+    void tryFlush();
+    clearRest();
+    if (celebrate && loadEffectsEnabled()) {
+      setToast(null);
+      setClapBurst(Date.now());
+      if (clapTimer.current) window.clearTimeout(clapTimer.current);
+      clapTimer.current = window.setTimeout(() => setClapBurst(null), 2600);
+    }
+  }, [clearRest, tryFlush]);
+
+  const finishSession = () => {
+    if (!active) return;
+    if (!window.confirm(`完成訓練？共 ${active.sets.length} 組。`)) return;
+    completeSession(
+      { ...active, status: 'completed', endedAt: new Date().toISOString() },
+      true,
+    );
+  };
+
+  // 閒置自動結束：最後一筆紀錄後 30 分鐘無新增 → 結束時間定為最後一筆 +5 分鐘。
+  // 開頁、回到前景與每 15 秒檢查一次（鎖屏期間計時器凍結，回到畫面立即補判定）。
+  useEffect(() => {
+    const check = () => {
+      const current = loadSessions().find((s) => s.status === 'active');
+      if (!current || !shouldAutoFinish(current, Date.now(), loadAutoFinishMin() * 60000)) return;
+      const endedAt = autoFinishEndedAt(current);
+      if (!endedAt) return;
+      completeSession({ ...current, status: 'completed', endedAt }, false);
+      setToast({
+        id: Date.now(),
+        title: '🏁 訓練已自動結束',
+        body: `最後一筆紀錄後 ${loadAutoFinishMin()} 分鐘無新增，結束時間定為最後一筆後 5 分鐘（共 ${current.sets.length} 組）。數據已同步，Muse 會主動記錄到核心運算。`,
+      });
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 6000);
+    };
+    check();
+    const timer = window.setInterval(check, 15000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [completeSession]);
+
+  const signIn = async () => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    const { error } = await supabase.auth.signInWithPassword(authForm);
+    setAuthMsg(error ? `登入失敗：${error.message}` : '登入成功');
+  };
+
+  const signUp = async () => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    const { error } = await supabase.auth.signUp(authForm);
+    setAuthMsg(error ? `註冊失敗：${error.message}` : '註冊完成，請登入（若專案開啟信箱確認，請先點確認信）');
+  };
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const upcoming = schedule.filter((s) => s.scheduledFor.slice(0, 10) >= todayStr).slice(0, 12);
+  const prs = useMemo(() => computePRs(sessions), [sessions]);
+  const weekly = useMemo(() => weeklyStats(sessions), [sessions]);
+  const trendData = useMemo(() => {
+    return [...completed].reverse().flatMap((session) => {
+      const sets = session.sets.filter((s) => s.exerciseSlug === trendSlug);
+      if (!sets.length) return [];
+      return [{
+        date: session.startedAt.slice(5, 10),
+        maxWeight: Math.max(...sets.map(effectiveWeightKg)),
+        volume: sets.reduce((sum, s) => sum + setVolumeKg(s), 0),
+      }];
+    });
+  }, [completed, trendSlug]);
+
+  const numField = (
+    label: string, value: string, onChange: (v: string) => void, step = '0.5',
+  ) => (
+    <label className="flex flex-col gap-1 text-xs font-bold text-slate-500">
+      {label}
+      <input
+        type="number" inputMode="decimal" step={step} value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-xl border border-slate-300 px-3 py-3 text-lg font-black text-slate-800"
+      />
+    </label>
+  );
+
+  return (
+    <div className="space-y-4">
+      <style>{`
+        @keyframes ft-sparkle-pop {
+          0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(0deg); }
+          25% { opacity: 1; }
+          100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.15) rotate(40deg); }
+        }
+        .ft-sparkle {
+          position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 10;
+          animation: ft-sparkle-pop 0.85s ease-out forwards;
+        }
+        @keyframes ft-clap-rise {
+          0% { opacity: 0; transform: translateY(0) scale(0.5) rotate(-8deg); }
+          15% { opacity: 1; }
+          100% { opacity: 0; transform: translateY(-72vh) scale(1.2) rotate(10deg); }
+        }
+        .ft-clap {
+          position: fixed; bottom: 6vh; pointer-events: none; z-index: 90;
+          animation: ft-clap-rise 1.9s ease-out forwards;
+        }
+        @keyframes ft-toast-in {
+          from { opacity: 0; transform: translateY(-10px) scale(0.97); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .ft-toast { animation: ft-toast-in 0.25s ease-out; }
+        @media (prefers-reduced-motion: reduce) { .ft-sparkle, .ft-clap { display: none; } }
+      `}</style>
+      {clapBurst !== null && CLAPS.map((clap, i) => (
+        <span key={`${clapBurst}-${i}`} className="ft-clap" aria-hidden="true"
+          style={{ left: `${clap.left}%`, fontSize: clap.size, animationDelay: `${clap.delay}ms` }}>
+          👏
+        </span>
+      ))}
+      {toast && (
+        <button key={toast.id} onClick={() => setToast(null)}
+          className="ft-toast fixed left-1/2 top-36 z-[80] w-[min(92vw,26rem)] -translate-x-1/2 rounded-2xl bg-slate-900/95 px-5 py-4 text-left shadow-2xl">
+          <p className="font-black text-emerald-300">{toast.title}</p>
+          <p className="mt-1 text-sm font-bold text-white">{toast.body}</p>
+        </button>
+      )}
+      {/* 同步與登入狀態 */}
+      <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 text-sm">
+        {!isSupabaseConfigured() ? (
+          <p className="font-bold text-amber-600">
+            本機模式：尚未設定 Supabase（VITE_SUPABASE_URL／VITE_SUPABASE_ANON_KEY），
+            紀錄保存在此裝置，設定後自動補同步。待同步 {queueCount} 筆。
+          </p>
+        ) : userEmail ? (
+          <p className="font-bold text-slate-600">
+            已登入 {userEmail}｜待同步 {queueCount} 筆
+            <button className="ml-3 text-indigo-600 underline" onClick={() => void tryFlush()}>立即同步</button>
+          </p>
+        ) : (
+          <div className="space-y-2">
+            <p className="font-bold text-slate-600">登入後同步至 Supabase（未登入仍可本機記錄）</p>
+            <div className="flex gap-2 flex-wrap">
+              <input type="email" placeholder="Email" value={authForm.email}
+                onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                className="rounded-xl border border-slate-300 px-3 py-2" />
+              <input type="password" placeholder="密碼" value={authForm.password}
+                onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                className="rounded-xl border border-slate-300 px-3 py-2" />
+              <button onClick={signIn} className="rounded-xl bg-indigo-600 px-4 py-2 font-black text-white">登入</button>
+              <button onClick={signUp} className="rounded-xl bg-slate-200 px-4 py-2 font-black text-slate-700">註冊</button>
+            </div>
+            {authMsg && <p className="text-xs font-bold text-slate-500">{authMsg}</p>}
+          </div>
+        )}
+      </div>
+
+      <nav className="flex p-1.5 bg-slate-200/50 rounded-2xl">
+        {([['today', '今日／排程'], ['history', '歷史'], ['progress', '趨勢／PR']] as [Tab, string][]).map(([key, label]) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`flex-1 py-3 text-xs font-black rounded-xl ${tab === key ? 'bg-white text-indigo-600 shadow' : 'text-slate-500'}`}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'today' && !active && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {templates.map((t) => (
+              <button key={t.slug} onClick={() => startSession(t.slug, null)}
+                className="rounded-2xl bg-white border border-slate-200 p-4 text-left shadow-sm">
+                <p className="font-black text-slate-800">{t.titleZh}</p>
+                <p className="text-xs font-bold text-slate-400">{t.title}｜{t.exercises.length} 動作</p>
+              </button>
+            ))}
+          </div>
+          <h3 className="font-black text-slate-700">未來排程（4+1 自動產生，均 19:00）</h3>
+          {upcoming.map((s) => (
+            <div key={s.id} className="flex items-center justify-between rounded-2xl bg-white border border-slate-200 p-3">
+              <div>
+                <p className="font-black text-slate-800">
+                  {s.scheduledFor.slice(0, 10)} {findTemplate(templates, s.templateSlug).titleZh}
+                  {s.optional && <span className="ml-2 text-xs text-amber-600">選修</span>}
+                </p>
+                <p className="text-xs font-bold text-slate-400">{s.status === 'completed' ? '已完成' : '待練'}</p>
+              </div>
+              {s.status !== 'completed' && (
+                <button onClick={() => startSession(s.templateSlug, s.id)}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 font-black text-white">開始</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'today' && active && curExercise && (
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-slate-900 text-white p-4">
+            <p className="text-xs font-bold text-slate-400">{active.title}｜已完成 {active.sets.length} 組</p>
+            <h3 className="text-xl font-black">{curExercise.nameZh}</h3>
+            <p className="text-xs text-slate-300">{curExercise.notesZh}</p>
+            {curExercise.supersetGroup && (
+              <p className="text-xs font-black text-amber-300">超級組 {curExercise.supersetGroup}：與相鄰動作無縫銜接</p>
+            )}
+          </div>
+
+          {restLeft !== null && (
+            <div className="rounded-2xl bg-indigo-600 text-white p-4 flex items-center justify-between">
+              <p className="font-black text-lg">休息 {restLeft} 秒</p>
+              <div className="flex gap-2">
+                <button className="rounded-lg bg-white/20 px-3 py-1 font-black"
+                  onClick={() => extendRest(30)}>+30 秒</button>
+                <button className="rounded-lg bg-white px-3 py-1 font-black text-indigo-700"
+                  onClick={clearRest}>跳過</button>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+            <p className="font-black text-slate-700">
+              第 {active.cursorSet + 1}／{curExercise.sets.length} 組
+              {curPlanned?.targetReps != null && <span className="text-slate-400">｜目標 {curPlanned.targetReps} 下</span>}
+              {lastSet && <span className="text-slate-400">｜上次 {effectiveWeightKg(lastSet)}kg×{lastSet.reps ?? '-'}</span>}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {curPlanned?.targetWeightLeftKg != null ? (
+                <>
+                  {numField('左手 kg', input.left, (v) => setInput({ ...input, left: v }))}
+                  {numField('右手 kg', input.right, (v) => setInput({ ...input, right: v }))}
+                </>
+              ) : (
+                numField(
+                  weightModeForSlug(curExercise.exerciseSlug) === 'assisted'
+                    ? '輔助重量 kg'
+                    : weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight'
+                      ? '額外負重 kg'
+                      : '重量 kg',
+                  input.weight,
+                  (v) => setInput({ ...input, weight: v }),
+                )
+              )}
+              {numField('次數', input.reps, (v) => setInput({ ...input, reps: v }), '1')}
+              {loadShowRpe() && numField('RPE（選填）', input.rpe, (v) => setInput({ ...input, rpe: v }), '0.5')}
+            </div>
+            {weightModeForSlug(curExercise.exerciseSlug) === 'assisted' && (
+              <p className="text-xs font-bold text-amber-600">
+                輔助重量越大越輕鬆；實際負荷＝體重 {loadBodyWeightKg()}kg－輔助重量，進步是輔助越來越少。
+              </p>
+            )}
+            {weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight' && (
+              <p className="text-xs font-bold text-slate-400">
+                自體重動作：填額外負重，純自體重填 0；實際負荷＝體重 {loadBodyWeightKg()}kg＋額外負重。
+              </p>
+            )}
+            <div className="flex gap-2 items-center flex-wrap">
+              {(Object.keys(SET_TYPE_LABEL) as SetType[]).map((t) => (
+                <button key={t} onClick={() => setInput({ ...input, setType: t })}
+                  className={`rounded-full px-3 py-1 text-xs font-black ${input.setType === t ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                  {SET_TYPE_LABEL[t]}
+                </button>
+              ))}
+              <input placeholder="備註（選填）" value={input.notes}
+                onChange={(e) => setInput({ ...input, notes: e.target.value })}
+                className="flex-1 min-w-32 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div className="relative">
+              <button onClick={completeSet}
+                className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white text-lg active:scale-[0.99] transition-transform">
+                完成這組
+              </button>
+              {sparkleBurst !== null && SPARKLES.map((sp, i) => (
+                <span key={`${sparkleBurst}-${i}`} className="ft-sparkle" aria-hidden="true"
+                  style={{
+                    fontSize: sp.size,
+                    animationDelay: `${sp.delay}ms`,
+                    ['--dx' as string]: `${sp.dx}px`,
+                    ['--dy' as string]: `${sp.dy}px`,
+                  }}>
+                  {sp.char}
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <button onClick={addSet} className="flex-1 rounded-xl bg-slate-100 py-2 font-black text-slate-600">加一組</button>
+              <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl bg-slate-100 py-2 font-black text-slate-600">換動作</button>
+              <button onClick={finishSession} className="flex-1 rounded-xl bg-emerald-600 py-2 font-black text-white">完成訓練</button>
+            </div>
+            {swapOpen && (() => {
+              const current = LIBRARY.find((e) => e.slug === curExercise.exerciseSlug);
+              const query = swapQuery.trim().toLowerCase();
+              const list = query
+                ? LIBRARY.filter((e) => e.slug !== curExercise.exerciseSlug
+                  && (e.nameZh.includes(swapQuery.trim())
+                    || e.nameEn.toLowerCase().includes(query)
+                    || e.muscle.includes(swapQuery.trim())
+                    || e.pattern.includes(swapQuery.trim())
+                    || e.equipment.includes(swapQuery.trim())))
+                : swapTab === '推薦'
+                  ? similarExercises(LIBRARY, curExercise.exerciseSlug)
+                  : LIBRARY.filter((e) => e.muscle === swapTab && e.slug !== curExercise.exerciseSlug);
+              return (
+                <div className="space-y-2">
+                  <p className="text-xs font-black text-slate-500">
+                    目前：{curExercise.nameZh}
+                    {current ? `（${current.muscle}｜${current.pattern}）` : ''}
+                    ，推薦為相似肌群動作
+                  </p>
+                  <input
+                    value={swapQuery}
+                    onChange={(e) => setSwapQuery(e.target.value)}
+                    placeholder="搜尋動作／肌群／器材"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700"
+                  />
+                  <div className="flex gap-1 overflow-x-auto pb-1">
+                    {(['推薦', ...MUSCLE_GROUPS] as const).map((tab) => (
+                      <button key={tab}
+                        onClick={() => { setSwapTab(tab); setSwapQuery(''); }}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-black ${
+                          swapTab === tab && !query
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}>
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto space-y-1">
+                    {list.length === 0 && (
+                      <p className="text-sm font-bold text-slate-400 px-1 py-2">沒有符合的動作</p>
+                    )}
+                    {list.map((e) => (
+                      <button key={e.slug} onClick={() => swapExercise(e)}
+                        className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-left">
+                        <span className="text-sm font-bold text-slate-700">{e.nameZh}</span>
+                        <span className="text-[10px] font-black text-slate-400">
+                          {e.muscle}｜{e.pattern}｜{e.equipment}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-1">
+            <p className="text-xs font-black text-slate-400">{curExercise.nameZh} 各組（打勾後自動套入後續空格）</p>
+            {curExercise.sets.map((s, j) => {
+              const rec = active.sets.find(
+                (r) => r.exerciseSlug === curExercise.exerciseSlug && r.setIndex === j);
+              const plannedKg = s.targetWeightLeftKg != null
+                ? `${s.targetWeightLeftKg}+${s.targetWeightRightKg ?? s.targetWeightLeftKg}`
+                : (s.targetWeightKg ?? '-');
+              return (
+                <div key={j} className={`flex justify-between rounded-lg px-3 py-1.5 text-sm font-bold ${j === active.cursorSet && !rec ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-50 text-slate-600'}`}>
+                  <span>第 {j + 1} 組</span>
+                  {rec
+                    ? <span>✓ {effectiveWeightKg(rec)}kg × {rec.reps ?? '-'}</span>
+                    : <span className="text-slate-400">{plannedKg}kg × {s.targetReps ?? '-'}</span>}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1">
+            {active.plan.map((e, i) => {
+              const done = active.sets.filter((s) => s.exerciseSlug === e.exerciseSlug).length;
+              return (
+                <button key={`${e.exerciseSlug}-${i}`} onClick={() => jumpTo(i)}
+                  className={`flex w-full justify-between rounded-xl px-3 py-2 text-sm font-bold ${i === active.cursorExercise ? 'bg-indigo-100 text-indigo-700' : 'bg-white text-slate-600 border border-slate-200'}`}>
+                  <span>{i + 1}. {e.nameZh}{e.supersetGroup ? `（超級組 ${e.supersetGroup}）` : ''}</span>
+                  <span>{done}／{e.sets.length} 組</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {tab === 'history' && (
+        <div className="space-y-2">
+          {completed.length === 0 && <p className="font-bold text-slate-400">尚無完成紀錄</p>}
+          {completed.map((s) => (
+            <div key={s.id} className="rounded-2xl bg-white border border-slate-200 p-4">
+              <button className="w-full text-left" onClick={() => setHistoryOpenId(historyOpenId === s.id ? null : s.id)}>
+                <p className="font-black text-slate-800">
+                  {s.startedAt.slice(0, 10)} {s.titleZh}
+                  <span className="ml-2 text-xs text-slate-400">
+                    {s.sets.length} 組｜{sessionDurationMin(s)} 分鐘｜{s.syncedAt ? '已同步' : '待同步'}
+                  </span>
+                </p>
+              </button>
+              {historyOpenId === s.id && (
+                <ul className="mt-2 space-y-1 text-sm font-bold text-slate-600">
+                  {s.sets.map((r) => (
+                    <li key={r.id}>
+                      {r.exerciseNameZh} 第{r.setIndex + 1}組：
+                      {effectiveWeightKg(r)}kg × {r.reps ?? '-'}
+                      {r.setType !== 'normal' && `（${SET_TYPE_LABEL[r.setType]}）`}
+                      {r.rpe != null && ` RPE ${r.rpe}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'progress' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-white border border-slate-200 p-4">
+            <h3 className="font-black text-slate-700 mb-2">每動作趨勢</h3>
+            <select value={trendSlug} onChange={(e) => setTrendSlug(e.target.value)}
+              className="mb-3 rounded-xl border border-slate-300 px-3 py-2 font-bold">
+              {LIBRARY.map((e) => (
+                <option key={e.slug} value={e.slug}>{e.muscle}｜{e.nameZh}</option>
+              ))}
+            </select>
+            {trendData.length ? (
+              <ResponsiveContainer width="100%" height={200}>
+                <LineChart data={trendData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="date" fontSize={11} />
+                  <YAxis fontSize={11} />
+                  <Tooltip />
+                  <Line type="monotone" dataKey="maxWeight" name="最大重量 kg" stroke="#4f46e5" />
+                  <Line type="monotone" dataKey="volume" name="總量 kg" stroke="#10b981" />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : <p className="font-bold text-slate-400">此動作尚無紀錄</p>}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-slate-200 p-4">
+            <h3 className="font-black text-slate-700 mb-2">每週訓練量</h3>
+            {weekly.length ? (
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart data={weekly}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="weekStart" fontSize={11} />
+                  <YAxis fontSize={11} />
+                  <Tooltip />
+                  <Bar dataKey="sets" name="組數" fill="#4f46e5" />
+                  <Bar dataKey="volumeKg" name="噸位 kg" fill="#10b981" />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : <p className="font-bold text-slate-400">尚無資料</p>}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-slate-200 p-4">
+            <h3 className="font-black text-slate-700 mb-2">PR 牆</h3>
+            {prs.length === 0 && <p className="font-bold text-slate-400">尚無 PR</p>}
+            <div className="grid grid-cols-2 gap-2">
+              {prs.map((pr) => (
+                <div key={pr.exerciseSlug} className="rounded-xl bg-slate-50 p-3">
+                  <p className="font-black text-slate-800 text-sm">{pr.nameZh}</p>
+                  <p className="text-xs font-bold text-slate-500">
+                    最大 {pr.maxWeightKg}kg｜推估 1RM {pr.best1RM.toFixed(1)}kg
+                  </p>
+                  <p className="text-xs font-bold text-slate-400">{pr.date}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default GuidedWorkout;

@@ -1,0 +1,282 @@
+import type { TemplateExercise } from './types';
+
+/**
+ * 動作庫：健身工廠可做的動作，依「肌群 → 動作模式 → 器材」分類。
+ * 器材依據基隆廠公開資訊（Life Fitness／Hammer Strength／Technogym／
+ * PANATTA、自由重量區、滑輪區、草皮綜合訓練區）；逐台清單無公開資料，
+ * 以大型連鎖廠館標準配備為準，現場差異由使用者回報後調整。
+ * 課表既有動作（seedData）以 EXISTING_META 歸類，不重複建立；
+ * 新增動作只進動作庫供換動作使用，不改課表。
+ */
+
+export const MUSCLE_GROUPS = [
+  '胸', '背', '肩', '二頭', '三頭', '腿', '核心', '功能性',
+] as const;
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+
+/** 體重快照（kg）：核心運算 2026-12-14 最新量測，與設定頁體態數據同步更新。 */
+export const BODYWEIGHT_KG = 69.9;
+
+/**
+ * 重量語意：external 一般負重；assisted 輔助重量（越大越輕鬆，
+ * 實際負荷＝體重－輔助）；bodyweight 自體重＋額外負重（填 0 為純自體重）。
+ */
+export type WeightMode = 'external' | 'assisted' | 'bodyweight';
+
+const WEIGHT_MODES: Record<string, WeightMode> = {
+  'assisted-pull-up': 'assisted',
+  'pull-up': 'bodyweight',
+  'chest-dip': 'bodyweight',
+  'triceps-dip': 'bodyweight',
+  'push-up': 'bodyweight',
+  'inverted-row': 'bodyweight',
+};
+
+export function weightModeForSlug(slug: string): WeightMode {
+  return WEIGHT_MODES[slug] ?? 'external';
+}
+
+/** 把輸入的重量換算成實際負荷（kg）。 */
+export function effectiveLoadKg(slug: string, enteredKg: number | null, bodyWeightKg: number = BODYWEIGHT_KG): number {
+  const mode = weightModeForSlug(slug);
+  const raw = mode === 'assisted'
+    ? Math.max(0, bodyWeightKg - (enteredKg ?? 0))
+    : mode === 'bodyweight'
+      ? bodyWeightKg + (enteredKg ?? 0)
+      : enteredKg ?? 0;
+  // 四捨五入至 0.1kg，避免 69.9-25=44.900000000000006 之類浮點顯示
+  return Math.round(raw * 10) / 10;
+}
+
+export interface LibraryExercise {
+  slug: string;
+  nameZh: string;
+  nameEn: string;
+  muscle: MuscleGroup;
+  pattern: string;
+  equipment: string;
+  restSeconds: number;
+  defaultReps: number;
+  weightMode: WeightMode;
+  /** 課表既有動作的完整模板（換動作時沿用其組數設定來源） */
+  template: TemplateExercise | null;
+}
+
+/** 課表既有 39 動作的分類：slug → [肌群, 動作模式, 器材] */
+const EXISTING_META: Record<string, [MuscleGroup, string, string]> = {
+  'dumbbell-incline-bench-press': ['胸', '上斜推', '啞鈴'],
+  'machine-chest-press': ['胸', '水平推', '器械'],
+  'pec-deck-fly': ['胸', '夾胸', '器械'],
+  'high-to-low-cable-fly': ['胸', '夾胸', '滑輪'],
+  'low-to-high-cable-fly': ['胸', '夾胸', '滑輪'],
+  'lat-pulldown': ['背', '垂直拉', '滑輪'],
+  'cable-seated-row': ['背', '水平拉', '滑輪'],
+  'dumbbell-one-arm-row': ['背', '水平拉', '啞鈴'],
+  'straight-arm-pulldown': ['背', '垂直拉', '滑輪'],
+  'chest-supported-t-bar-row': ['背', '水平拉', '器械'],
+  'hyperextension': ['背', '髖鉸鏈', '自體重'],
+  'barbell-romanian-deadlift': ['腿', '腿後', '槓鈴'],
+  'dumbbell-seated-shoulder-press': ['肩', '推舉', '啞鈴'],
+  'dumbbell-lateral-raises': ['肩', '側束', '啞鈴'],
+  'cable-lateral-raise': ['肩', '側束', '滑輪'],
+  'chest-supported-rear-delt-fly': ['肩', '後束', '啞鈴'],
+  'cable-rope-face-pull': ['肩', '後束', '滑輪'],
+  'incline-db-curl': ['二頭', '彎舉', '啞鈴'],
+  'dumbbell-one-arm-seated-preacher-curl': ['二頭', '彎舉', '啞鈴'],
+  'cable-rope-hammer-curl': ['二頭', '錘式彎舉', '滑輪'],
+  'cable-rope-triceps-pushdown': ['三頭', '下壓', '滑輪'],
+  'cable-overhead-extension-rope': ['三頭', '過頭伸展', '滑輪'],
+  'incline-ez-bar-skull-crusher': ['三頭', '過頭伸展', 'EZ 槓'],
+  'box-squat': ['腿', '股四頭', '槓鈴'],
+  'leg-press': ['腿', '股四頭', '器械'],
+  'seated-leg-extension': ['腿', '股四頭', '器械'],
+  'seated-leg-curl': ['腿', '腿後', '器械'],
+  'single-leg-romanian-deadlift-dumbbell': ['腿', '臀', '啞鈴'],
+  'machine-seated-calf-raise': ['腿', '小腿', '器械'],
+  'hanging-knee-raises': ['核心', '捲腹', '自體重'],
+  'ab-wheel-rollout': ['核心', '抗伸展', '健腹輪'],
+  'cable-standing-crunch': ['核心', '捲腹', '滑輪'],
+  'machine-crunch': ['核心', '捲腹', '器械'],
+  'lying-reverse-crunch': ['核心', '捲腹', '自體重'],
+  'bicycle-crunches': ['核心', '旋轉', '自體重'],
+  'dumbbell-russian-twist': ['核心', '旋轉', '啞鈴'],
+  'dead-bug': ['核心', '抗伸展', '自體重'],
+  'rkc-plank': ['核心', '抗伸展', '自體重'],
+  'cable-pallof-press': ['核心', '抗旋轉', '滑輪'],
+};
+
+/** 新增動作：[slug, 中文, English, 肌群, 模式, 器材, 休息秒, 預設次數] */
+type NewRow = [string, string, string, MuscleGroup, string, string, number, number];
+const NEW_EXERCISES: NewRow[] = [
+  // 胸
+  ['barbell-bench-press', '槓鈴臥推', 'Barbell Bench Press', '胸', '水平推', '槓鈴', 120, 8],
+  ['dumbbell-bench-press', '啞鈴臥推', 'Dumbbell Bench Press', '胸', '水平推', '啞鈴', 90, 10],
+  ['smith-bench-press', '史密斯臥推', 'Smith Machine Bench Press', '胸', '水平推', '史密斯', 90, 10],
+  ['floor-press', '地板臥推', 'Floor Press', '胸', '水平推', '槓鈴', 90, 8],
+  ['incline-barbell-press', '上斜槓鈴臥推', 'Incline Barbell Press', '胸', '上斜推', '槓鈴', 120, 8],
+  ['incline-machine-press', '上斜器械推胸', 'Incline Machine Chest Press', '胸', '上斜推', '器械', 90, 10],
+  ['smith-incline-press', '史密斯上斜臥推', 'Smith Incline Press', '胸', '上斜推', '史密斯', 90, 10],
+  ['decline-dumbbell-press', '下斜啞鈴臥推', 'Decline Dumbbell Press', '胸', '下斜推', '啞鈴', 90, 10],
+  ['decline-machine-press', '下斜器械推胸', 'Decline Machine Chest Press', '胸', '下斜推', '器械', 90, 10],
+  ['dumbbell-fly', '啞鈴飛鳥', 'Dumbbell Fly', '胸', '夾胸', '啞鈴', 60, 12],
+  ['cable-fly', '滑輪飛鳥', 'Cable Fly', '胸', '夾胸', '滑輪', 60, 12],
+  ['push-up', '伏地挺身', 'Push-Up', '胸', '水平推', '自體重', 60, 15],
+  ['chest-dip', '雙槓撐體（胸向）', 'Chest Dip', '胸', '下斜推', '自體重', 90, 10],
+  // 背
+  ['pull-up', '引體向上', 'Pull-Up', '背', '垂直拉', '自體重', 120, 8],
+  ['assisted-pull-up', '輔助引體向上', 'Assisted Pull-Up', '背', '垂直拉', '器械', 90, 10],
+  ['lat-pulldown-close-grip', '窄握滑輪下拉', 'Close-Grip Lat Pulldown', '背', '垂直拉', '滑輪', 90, 10],
+  ['single-arm-lat-pulldown', '單臂滑輪下拉', 'Single-Arm Lat Pulldown', '背', '垂直拉', '滑輪', 60, 12],
+  ['machine-lat-pulldown', '器械高位下拉', 'Machine Lat Pulldown', '背', '垂直拉', '器械', 90, 10],
+  ['barbell-row', '槓鈴划船', 'Barbell Row', '背', '水平拉', '槓鈴', 120, 8],
+  ['machine-seated-row', '器械坐姿划船', 'Machine Seated Row', '背', '水平拉', '器械', 90, 10],
+  ['chest-supported-row', '胸靠器械划船', 'Chest-Supported Row', '背', '水平拉', '器械', 90, 10],
+  ['landmine-row', '地雷管划船', 'Landmine Row', '背', '水平拉', '槓鈴', 90, 10],
+  ['single-arm-cable-row', '滑輪單臂划船', 'Single-Arm Cable Row', '背', '水平拉', '滑輪', 60, 12],
+  ['inverted-row', '反向划船', 'Inverted Row', '背', '水平拉', '自體重', 60, 12],
+  ['deadlift', '傳統硬舉', 'Deadlift', '背', '髖鉸鏈', '槓鈴', 180, 5],
+  ['rack-pull', '架上硬舉', 'Rack Pull', '背', '髖鉸鏈', '槓鈴', 150, 6],
+  ['machine-back-extension', '器械下背伸展', 'Machine Back Extension', '背', '髖鉸鏈', '器械', 60, 12],
+  // 肩
+  ['barbell-overhead-press', '槓鈴肩推', 'Barbell Overhead Press', '肩', '推舉', '槓鈴', 120, 8],
+  ['machine-shoulder-press', '器械肩推', 'Machine Shoulder Press', '肩', '推舉', '器械', 90, 10],
+  ['smith-shoulder-press', '史密斯肩推', 'Smith Shoulder Press', '肩', '推舉', '史密斯', 90, 10],
+  ['landmine-press', '地雷管推舉', 'Landmine Press', '肩', '推舉', '槓鈴', 60, 10],
+  ['arnold-press', '阿諾推舉', 'Arnold Press', '肩', '推舉', '啞鈴', 60, 10],
+  ['machine-lateral-raise', '器械側平舉', 'Machine Lateral Raise', '肩', '側束', '器械', 60, 12],
+  ['reverse-pec-deck', '反向蝴蝶機', 'Reverse Pec Deck', '肩', '後束', '器械', 60, 12],
+  ['cable-rear-delt-fly', '滑輪後束飛鳥', 'Cable Rear Delt Fly', '肩', '後束', '滑輪', 60, 12],
+  ['barbell-shrug', '槓鈴聳肩', 'Barbell Shrug', '肩', '斜方', '槓鈴', 60, 12],
+  ['dumbbell-shrug', '啞鈴聳肩', 'Dumbbell Shrug', '肩', '斜方', '啞鈴', 60, 12],
+  ['farmer-carry', '農夫走路', 'Farmer Carry', '肩', '斜方', '啞鈴', 90, 1],
+  // 二頭
+  ['barbell-curl', '槓鈴彎舉', 'Barbell Curl', '二頭', '彎舉', '槓鈴', 60, 10],
+  ['dumbbell-alternating-curl', '啞鈴交替彎舉', 'Dumbbell Alternating Curl', '二頭', '彎舉', '啞鈴', 60, 12],
+  ['ez-bar-preacher-curl', '牧師椅 EZ 槓彎舉', 'EZ-Bar Preacher Curl', '二頭', '彎舉', 'EZ 槓', 60, 10],
+  ['cable-curl', '滑輪彎舉', 'Cable Curl', '二頭', '彎舉', '滑輪', 60, 12],
+  ['dumbbell-hammer-curl', '啞鈴錘式彎舉', 'Dumbbell Hammer Curl', '二頭', '錘式彎舉', '啞鈴', 60, 12],
+  ['concentration-curl', '集中彎舉', 'Concentration Curl', '二頭', '彎舉', '啞鈴', 45, 12],
+  ['spider-curl', '蜘蛛彎舉', 'Spider Curl', '二頭', '彎舉', '啞鈴', 60, 12],
+  ['machine-curl', '器械彎舉', 'Machine Curl', '二頭', '彎舉', '器械', 60, 12],
+  // 三頭
+  ['cable-pushdown-bar', '滑輪直槓下壓', 'Cable Bar Pushdown', '三頭', '下壓', '滑輪', 60, 12],
+  ['dumbbell-overhead-extension', '啞鈴過頭臂屈伸', 'Dumbbell Overhead Extension', '三頭', '過頭伸展', '啞鈴', 60, 12],
+  ['close-grip-bench-press', '窄握臥推', 'Close-Grip Bench Press', '三頭', '推舉', '槓鈴', 90, 8],
+  ['triceps-dip', '雙槓撐體（三頭向）', 'Triceps Dip', '三頭', '下壓', '自體重', 90, 10],
+  ['machine-triceps-extension', '器械三頭伸展', 'Machine Triceps Extension', '三頭', '下壓', '器械', 60, 12],
+  ['dumbbell-kickback', '俯身啞鈴臂屈伸', 'Dumbbell Kickback', '三頭', '下壓', '啞鈴', 45, 12],
+  // 腿
+  ['barbell-squat', '槓鈴深蹲', 'Barbell Squat', '腿', '股四頭', '槓鈴', 180, 6],
+  ['smith-squat', '史密斯深蹲', 'Smith Squat', '腿', '股四頭', '史密斯', 120, 8],
+  ['hack-squat', '哈克深蹲', 'Hack Squat', '腿', '股四頭', '器械', 120, 10],
+  ['bulgarian-split-squat', '保加利亞分腿蹲', 'Bulgarian Split Squat', '腿', '股四頭', '啞鈴', 90, 10],
+  ['dumbbell-split-squat', '啞鈴分腿蹲', 'Dumbbell Split Squat', '腿', '股四頭', '啞鈴', 60, 12],
+  ['sissy-squat', '西西深蹲', 'Sissy Squat', '腿', '股四頭', '自體重', 60, 12],
+  ['lying-leg-curl', '俯臥腿彎舉', 'Lying Leg Curl', '腿', '腿後', '器械', 60, 12],
+  ['standing-leg-curl', '站姿單腿彎舉', 'Standing Leg Curl', '腿', '腿後', '器械', 60, 12],
+  ['nordic-curl', '北歐腿彎舉', 'Nordic Curl', '腿', '腿後', '自體重', 90, 6],
+  ['hip-thrust-machine', '臀推機', 'Hip Thrust Machine', '腿', '臀', '器械', 90, 10],
+  ['barbell-hip-thrust', '槓鈴臀推', 'Barbell Hip Thrust', '腿', '臀', '槓鈴', 120, 8],
+  ['smith-hip-thrust', '史密斯臀推', 'Smith Hip Thrust', '腿', '臀', '史密斯', 90, 10],
+  ['cable-kickback', '滑輪後踢', 'Cable Kickback', '腿', '臀', '滑輪', 45, 12],
+  ['hip-abduction-machine', '器械髖外展', 'Hip Abduction Machine', '腿', '臀', '器械', 60, 12],
+  ['hip-adduction-machine', '器械髖內收', 'Hip Adduction Machine', '腿', '內收', '器械', 60, 12],
+  ['step-up', '登階', 'Step-Up', '腿', '臀', '啞鈴', 60, 12],
+  ['standing-calf-raise', '站姿提踵', 'Standing Calf Raise', '腿', '小腿', '器械', 45, 15],
+  ['leg-press-calf-raise', '腿推機提踵', 'Leg Press Calf Raise', '腿', '小腿', '器械', 45, 15],
+  ['dumbbell-calf-raise', '啞鈴提踵', 'Dumbbell Calf Raise', '腿', '小腿', '啞鈴', 45, 15],
+  // 核心
+  ['hanging-leg-raise', '懸垂舉腿', 'Hanging Leg Raise', '核心', '捲腹', '自體重', 60, 12],
+  ['plank', '棒式', 'Plank', '核心', '抗伸展', '自體重', 60, 1],
+  ['side-plank', '側棒式', 'Side Plank', '核心', '抗側屈', '自體重', 45, 1],
+  ['cable-woodchopper', '滑輪伐木', 'Cable Woodchopper', '核心', '旋轉', '滑輪', 60, 12],
+  // 功能性
+  ['sled-push', '雪橇推拉', 'Sled Push', '功能性', '推拉', '雪橇', 90, 1],
+  ['battle-rope', '戰繩', 'Battle Rope', '功能性', '爆發', '戰繩', 60, 1],
+  ['kettlebell-swing', '壺鈴擺盪', 'Kettlebell Swing', '功能性', '髖鉸鏈', '壺鈴', 90, 15],
+  ['medicine-ball-slam', '藥球砸地', 'Medicine Ball Slam', '功能性', '爆發', '藥球', 60, 12],
+  ['box-jump', '跳箱', 'Box Jump', '功能性', '爆發', '跳箱', 90, 8],
+  ['rowing-machine', '划船機', 'Rowing Machine', '功能性', '有氧', '器械', 60, 1],
+  ['assault-bike', '風扇車', 'Assault Bike', '功能性', '有氧', '器械', 60, 1],
+  ['stair-climber', '登階機', 'Stair Climber', '功能性', '有氧', '器械', 60, 1],
+];
+
+export function buildLibrary(seedExercises: TemplateExercise[]): LibraryExercise[] {
+  const out: LibraryExercise[] = [];
+  const seen = new Set<string>();
+  for (const e of seedExercises) {
+    if (seen.has(e.exerciseSlug)) continue;
+    seen.add(e.exerciseSlug);
+    const meta = EXISTING_META[e.exerciseSlug];
+    out.push({
+      slug: e.exerciseSlug,
+      nameZh: e.nameZh,
+      nameEn: e.nameEn,
+      muscle: meta?.[0] ?? '功能性',
+      pattern: meta?.[1] ?? e.category,
+      equipment: meta?.[2] ?? '',
+      restSeconds: e.restSeconds,
+      defaultReps: e.sets[0]?.targetReps ?? 10,
+      weightMode: weightModeForSlug(e.exerciseSlug),
+      template: e,
+    });
+  }
+  for (const [slug, nameZh, nameEn, muscle, pattern, equipment, restSeconds, defaultReps] of NEW_EXERCISES) {
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    out.push({
+      slug, nameZh, nameEn, muscle, pattern, equipment,
+      restSeconds, defaultReps, weightMode: weightModeForSlug(slug), template: null,
+    });
+  }
+  return out;
+}
+
+/** 相似肌群推薦：同肌群同模式優先，其次同肌群其他模式。 */
+export function similarExercises(
+  library: LibraryExercise[],
+  currentSlug: string,
+): LibraryExercise[] {
+  const current = library.find((e) => e.slug === currentSlug);
+  if (!current) return [];
+  const samePattern = library.filter(
+    (e) => e.slug !== currentSlug && e.muscle === current.muscle && e.pattern === current.pattern,
+  );
+  const sameMuscle = library.filter(
+    (e) => e.slug !== currentSlug && e.muscle === current.muscle && e.pattern !== current.pattern,
+  );
+  return [...samePattern, ...sameMuscle];
+}
+
+/** 把動作庫項目轉成可放進課表 plan 的 TemplateExercise（組數沿用被換動作）。 */
+export function toTemplateExercise(
+  entry: LibraryExercise,
+  setCount: number,
+): TemplateExercise {
+  if (entry.template) {
+    const base = JSON.parse(JSON.stringify(entry.template)) as TemplateExercise;
+    while (base.sets.length < setCount) {
+      base.sets.push({ ...base.sets[base.sets.length - 1] });
+    }
+    base.sets = base.sets.slice(0, setCount);
+    return base;
+  }
+  return {
+    exerciseSlug: entry.slug,
+    nameEn: entry.nameEn,
+    nameZh: entry.nameZh,
+    category: entry.pattern,
+    notesZh: `${entry.nameZh}｜${entry.muscle}｜${entry.pattern}｜${entry.equipment}`,
+    tempo: '',
+    restSeconds: entry.restSeconds,
+    supersetGroup: null,
+    sortOrder: 0,
+    sets: Array.from({ length: setCount }, () => ({
+      targetReps: entry.defaultReps,
+      targetWeightKg: null,
+      targetWeightLeftKg: null,
+      targetWeightRightKg: null,
+      targetDurationSec: null,
+    })),
+  };
+}
