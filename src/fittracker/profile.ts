@@ -37,7 +37,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   sessionMinutes: 75,
   experience: 'intermediate',
   equipment: 'full-gym',
-  avoid: [],
+  avoid: ['膝'], // Frank 護膝預設
   focus: [],
   cardio: 'none',
   trainingDays: [

@@ -269,6 +269,12 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           )}
         </Section>
 
+        {form.experience === 'beginner' && dayCount >= 5 && (
+          <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-2xl p-3">
+            提醒：新手每週 {dayCount} 天恢復壓力較大，建議先以 3–4 天建立習慣；仍可照此產生。
+          </p>
+        )}
+
         <Section title="單次時長">
           <ChipRow
             options={([45, 60, 75, 90] as const).map((n) => ({ value: n, label: `${n} 分鐘` }))}
@@ -391,7 +397,11 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     <span className="text-[10px] text-slate-400">（選修）</span>
                   )}
                   <span className="text-[10px] text-slate-400">
-                    {' '}共 {t.exercises.reduce((n, e) => n + e.sets.length, 0)} 組
+                    {' '}共 {t.exercises
+                      .filter((e) => e.sets[0]?.targetDurationSec == null)
+                      .reduce((n, e) => n + e.sets.length, 0)} 組
+                    {t.exercises.some((e) => e.sets[0]?.targetDurationSec != null)
+                      && '＋有氧 10 分鐘'}
                   </span>
                 </p>
                 <ul className="space-y-1">
@@ -407,6 +417,11 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   ))}
                 </ul>
               </div>
+            ))}
+            {preview.notes.map((n) => (
+              <p key={n} className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-2xl p-3">
+                {n}
+              </p>
             ))}
             <p className="text-[10px] text-slate-400">
               起始重量不預填：第一週以 RPE 7 找重量，之後依紀錄自動預填＋雙重漸進。
