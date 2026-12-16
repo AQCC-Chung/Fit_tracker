@@ -25,6 +25,7 @@ import {
   weightModeForSlug,
   type LibraryExercise, type MuscleGroup,
 } from './library';
+import { loadGeneratedTemplates } from './generator';
 
 type Tab = 'today' | 'history' | 'progress';
 
@@ -94,7 +95,10 @@ function findTemplate(list: Template[], slug: string): Template {
 
 const GuidedWorkout: React.FC = () => {
   const [tab, setTab] = useState<Tab>('today');
-  const [templates, setTemplates] = useState<Template[]>(SEED_TEMPLATES);
+  // 問卷產生課表（本機）優先；未套用者維持內建範例，行為不變
+  const [templates, setTemplates] = useState<Template[]>(
+    () => loadGeneratedTemplates() ?? SEED_TEMPLATES,
+  );
   const [sessions, setSessions] = useState<WorkoutSession[]>(() => loadSessions());
   const [schedule, setSchedule] = useState<ScheduledSession[]>(() => loadSchedule());
   const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
@@ -172,7 +176,17 @@ const GuidedWorkout: React.FC = () => {
                 sets: e.planned_sets ?? [],
               })),
           })).filter((t) => t.exercises.length > 0);
-          if (loaded.length) setTemplates(loaded);
+          if (loaded.length) {
+            // profile 訓練日的課表全在資料庫時只顯示那些，避免新舊課表混雜；
+            // 否則本機產生課表優先，再不行才用資料庫全部課表
+            const profileSlugs = loadProfile().trainingDays.map((d) => d.templateSlug);
+            const bySlug = new Map(loaded.map((t) => [t.slug, t]));
+            if (profileSlugs.length && profileSlugs.every((s) => bySlug.has(s))) {
+              setTemplates([...new Set(profileSlugs)].map((s) => bySlug.get(s)!));
+            } else if (!loadGeneratedTemplates()) {
+              setTemplates(loaded);
+            }
+          }
         }
       } catch {
         // 讀不到課表維持內建範例

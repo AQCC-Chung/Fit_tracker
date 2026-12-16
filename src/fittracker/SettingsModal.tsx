@@ -15,6 +15,7 @@ import { loadProfile, saveProfile, type UserProfile } from './profile';
 import {
   backendSetupLink, clearBackendConfig, getBackendConfig, saveBackendConfig,
 } from './supabaseClient';
+import QuestionnaireModal from './QuestionnaireModal';
 
 
 interface Props {
@@ -65,6 +66,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   const [backendUrl, setBackendUrl] = useState(backend?.custom ? backend.url : '');
   const [backendKey, setBackendKey] = useState(backend?.custom ? backend.anonKey : '');
   const [backendMsg, setBackendMsg] = useState('');
+  const [showQuestionnaire, setShowQuestionnaire] = useState(false);
 
   const handleSaveProfile = async () => {
     saveProfile(profile);
@@ -268,6 +270,18 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
             儲存個人檔案
           </button>
           {profileMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{profileMsg}</p>}
+          <button
+            onClick={() => setShowQuestionnaire(true)}
+            className="w-full flex items-center gap-3 p-4 bg-indigo-50 rounded-2xl hover:bg-indigo-100 transition-all"
+          >
+            <span className="text-lg">📋</span>
+            <div className="text-left">
+              <span className="text-xs font-black text-indigo-700 block">問卷產生課表</span>
+              <span className="text-[10px] text-indigo-400">
+                依目標／天數／器材／傷病產生課表，預覽後才套用
+              </span>
+            </div>
+          </button>
         </div>
 
         {/* Backend Connection (bring your own Supabase) */}
@@ -358,6 +372,9 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
         </div>
 
       </div>
+      {showQuestionnaire && (
+        <QuestionnaireModal onClose={() => setShowQuestionnaire(false)} />
+      )}
     </div>
   );
 };
