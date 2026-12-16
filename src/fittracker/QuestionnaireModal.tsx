@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { loadEffectsEnabled } from './effects';
 import {
   generatePlan, saveGeneratedTemplates, type GeneratedPlan,
 } from './generator';
@@ -182,6 +183,19 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [preview, setPreview] = useState<GeneratedPlan | null>(null);
   const [msg, setMsg] = useState('');
   const [applying, setApplying] = useState(false);
+  const [celebrating, setCelebrating] = useState(0);
+  const previewRef = useRef<HTMLDivElement>(null);
+
+  const handleGenerate = () => {
+    setPreview(generatePlan(form, weekdays));
+    if (loadEffectsEnabled()) {
+      setCelebrating((n) => n + 1);
+      window.setTimeout(() => setCelebrating(0), 2600);
+    }
+    window.setTimeout(() => {
+      previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 350);
+  };
 
   const update = (patch: Partial<UserProfile>) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -318,14 +332,57 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         <button
           disabled={!canGenerate}
-          onClick={() => setPreview(generatePlan(form, weekdays))}
+          onClick={handleGenerate}
           className="w-full p-3 bg-indigo-600 text-white rounded-2xl text-sm font-black disabled:opacity-40"
         >
           產生課表預覽
         </button>
 
+        {celebrating > 0 && (
+          <>
+            <style>{`
+              @keyframes ft-gen-rise {
+                0% { transform: translateY(0) scale(0.6); opacity: 0; }
+                15% { opacity: 1; }
+                100% { transform: translateY(-42vh) scale(1.15); opacity: 0; }
+              }
+              @keyframes ft-gen-toast {
+                0% { transform: translate(-50%, 16px) scale(0.92); opacity: 0; }
+                12% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+                85% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+                100% { transform: translate(-50%, -10px) scale(0.97); opacity: 0; }
+              }
+              .ft-gen-particle { animation: ft-gen-rise 1.9s ease-out forwards; }
+              .ft-gen-toast { animation: ft-gen-toast 2.6s ease-out forwards; }
+              @media (prefers-reduced-motion: reduce) {
+                .ft-gen-particle, .ft-gen-toast { animation: none; }
+              }
+            `}</style>
+            <div className="pointer-events-none fixed inset-0 z-[130]" aria-hidden="true">
+              {Array.from({ length: 18 }).map((_, i) => (
+                <span
+                  key={`${celebrating}-${i}`}
+                  className="ft-gen-particle absolute bottom-24 text-2xl"
+                  style={{
+                    left: `${6 + (i * 53) % 88}%`,
+                    animationDelay: `${(i % 6) * 0.09}s`,
+                  }}
+                >
+                  {i % 3 === 0 ? '✨' : i % 3 === 1 ? '💪' : '🎉'}
+                </span>
+              ))}
+            </div>
+            <div
+              role="status"
+              className="ft-gen-toast pointer-events-none fixed left-1/2 bottom-28 z-[131] -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/92 px-5 py-3 text-sm font-black text-white shadow-2xl"
+            >
+              🎉 課表已產生了，請往下滑瀏覽 ↓
+            </div>
+          </>
+        )}
+
         {preview && (
-          <div className="space-y-3">
+          <div ref={previewRef} className="space-y-3 scroll-mt-4">
             {preview.templates.map((t, i) => (
               <div key={t.slug} className="bg-white p-4 rounded-3xl border border-slate-100 space-y-2">
                 <p className="text-sm font-black text-slate-800">
