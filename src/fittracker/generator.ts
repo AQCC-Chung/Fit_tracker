@@ -61,6 +61,8 @@ const BODYWEIGHT_EXCLUDED = new Set([...NEEDS_FIXTURE, 'dead-bug', 'nordic-curl'
 function equipmentAllowed(ex: LibraryExercise, profile: UserProfile): boolean {
   const allowed = EQUIPMENT_ALLOWED[profile.equipment];
   if (allowed && !allowed.includes(ex.equipment)) return false;
+  // 名稱含「器械」者屬大型器械（如器械直臂下壓分類為滑輪），小型工作室排除
+  if (profile.equipment === 'small-studio' && ex.nameZh.includes('器械')) return false;
   if (profile.equipment === 'home-dumbbell' && NEEDS_FIXTURE.has(ex.slug)) return false;
   if (profile.equipment === 'bodyweight' && BODYWEIGHT_EXCLUDED.has(ex.slug)) return false;
   return true;
@@ -459,7 +461,76 @@ function fitToBudget(
       if (builtCost(built) >= target * 0.9) break;
     }
   }
+
+  // 單次工作組數封頂 40：超額先砍非加強孤立／核心，再砍輔助（主項不砍）
+  const workSets = () => built.reduce((n, b) => n + b.ex.sets.length, 0);
+  const capOrder = [...built].reverse().sort((a, b) => {
+    const rank = (x: Built) => (x.role === 'main' ? 3 : x.isFocus || x.guaranteed ? 2
+      : x.role === 'assist' ? 1 : 0);
+    return rank(a) - rank(b);
+  });
+  for (const b of capOrder) {
+    while (workSets() > 40 && b.role !== 'main' && b.ex.sets.length > 2) b.ex.sets.pop();
+    if (workSets() <= 40) break;
+  }
   return built;
+}
+
+/** 極端組合保底：至少 3 個動作、8 組（放寬模式／經驗次要過濾，不違反避開與器材）。 */
+function ensureFloor(
+  built: Built[], profile: UserProfile, usedWeek: Set<string>, usedToday: Set<string>,
+): void {
+  const focus = focusMuscles(profile);
+  if (built.length < 3) {
+    const fallbackSlots: Slot[] = [
+      S(['胸'], 'assist', ['水平推']), S(['背'], 'assist', ['水平拉']),
+      S(['腿'], 'assist', ['股四頭', '腿後', '臀']), S(['肩'], 'iso', ['側束']),
+      S(['二頭'], 'iso'), S(['三頭'], 'iso'),
+    ];
+    for (const slot of fallbackSlots) {
+      if (built.length >= 3) break;
+      if (built.some((b) => b.muscle === slot.muscles[0])) continue;
+      const entry = pickExercise(slot, profile, usedWeek, usedToday);
+      if (!entry) continue;
+      usedWeek.add(entry.slug);
+      usedToday.add(entry.slug);
+      const spec = roleSpec(profile, slot.role);
+      built.push({
+        role: slot.role,
+        muscle: entry.muscle,
+        isFocus: focus.includes(entry.muscle),
+        guaranteed: false,
+        ex: {
+          exerciseSlug: entry.slug,
+          nameEn: entry.nameEn,
+          nameZh: entry.nameZh,
+          category: entry.pattern,
+          notesZh: notesFor(entry, spec, profile),
+          tempo: '2-0-1-0',
+          restSeconds: spec.rest,
+          supersetGroup: null,
+          sortOrder: built.length,
+          sets: Array.from({ length: 3 }, () => ({
+            targetReps: spec.reps, targetWeightKg: null,
+            targetWeightLeftKg: null, targetWeightRightKg: null,
+            targetDurationSec: null,
+          })),
+        },
+      });
+    }
+  }
+  // 組數保底 8：輪流加組（核心除外，避免突破週上限）
+  let total = built.reduce((n, b) => n + b.ex.sets.length, 0);
+  let guard = 0;
+  while (total < 8 && built.length && guard < 40) {
+    guard += 1;
+    for (const b of built) {
+      if (total >= 8) break;
+      if (b.role === 'core' || b.ex.sets.length >= 6) continue;
+      b.ex.sets.push({ ...b.ex.sets[0] });
+      total += 1;
+    }
+  }
 }
 
 // ---------- 動作挑選 ----------
@@ -503,12 +574,24 @@ const CARDIO_SLUGS = [
   'kettlebell-swing', 'farmer-carry', 'marching-in-place', 'jumping-jack',
 ];
 
-function pickCardio(profile: UserProfile, dayIndex: number): LibraryExercise | null {
+/** 有氧專屬避開：登階機傷膝、划船機需髖鉸鏈負重（避腰）、戰繩肩負荷高（避肩）。 */
+const CARDIO_AVOID: Record<string, string[]> = {
+  'stair-climber': ['膝'],
+  'rowing-machine': ['腰'],
+  'battle-rope': ['肩'],
+};
+
+function pickCardio(
+  profile: UserProfile, dayIndex: number, usedToday: Set<string>,
+): LibraryExercise | null {
   const avoid = avoidSet(profile);
   const available = CARDIO_SLUGS
     .map((slug) => LIBRARY.find((e) => e.slug === slug))
     .filter((ex): ex is LibraryExercise =>
-      !!ex && equipmentAllowed(ex, profile) && !excludedByInjury(ex, avoid));
+      !!ex && equipmentAllowed(ex, profile) && !excludedByInjury(ex, avoid)
+      && !(CARDIO_AVOID[ex.slug] ?? []).some((a) => avoid.has(a))
+      // 有氧收尾不得與當日已排動作重複（如農夫走路）
+      && !usedToday.has(ex.slug));
   if (!available.length) return null;
   // 依日輪替，避免每天同一種有氧；徒手以原地踏步／開合跳計時（不用棒式）
   return available[dayIndex % available.length];
@@ -538,6 +621,14 @@ function injectFocusSlots(plan: DayPlan, profile: UserProfile): Slot[] {
     if (!slots.some((s) => s.patterns?.length === 1 && s.patterns[0] === '臀')) {
       insertBeforeCore({ ...S(['腿'], 'iso', ['臀']), guaranteed: true });
     }
+  }
+  // 加強腿：全身日保證股四頭／腿後模式位置（避膝時選腿推／腿彎舉類，
+  // 避免只剩臀推／六角槓而腿部刺激缺席）
+  if (profile.focus.includes('腿') && isUpperOrFull
+    && slots.some((s) => s.muscles.includes('腿'))
+    && !slots.some((s) => s.patterns?.length
+      && s.patterns.every((pt) => pt === '股四頭' || pt === '腿後'))) {
+    insertBeforeCore({ ...S(['腿'], 'assist', ['股四頭', '腿後']), guaranteed: true });
   }
   // 其他加強肌群在混合日（全身／上肢）缺席時補孤立位；分化日靠該肌群專日＋弱點日
   for (const m of focusMuscles(profile)) {
@@ -684,11 +775,12 @@ export function generatePlan(profile: UserProfile, weekdays?: number[]): Generat
     }
 
     fitToBudget(built, profile, dayIndex, days.length);
+    ensureFloor(built, profile, usedWeek, usedToday);
     built.forEach((b, i) => { b.ex.sortOrder = i; });
 
     const exercises = built.map((b) => b.ex);
     if (profile.cardio === 'after') {
-      const cardio = pickCardio(profile, dayIndex);
+      const cardio = pickCardio(profile, dayIndex, usedToday);
       if (cardio) {
         const spec = roleSpec(profile, 'cardio');
         exercises.push({

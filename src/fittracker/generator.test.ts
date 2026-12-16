@@ -324,3 +324,83 @@ describe('2026-12-17 規則調整', () => {
     expect(weak.notes.join('')).toContain('通用組合');
   });
 });
+
+describe('全覆蓋掃描殘留六項（2026-12-17）', () => {
+  it('避膝有氧無登階機、避腰有氧無划船機', () => {
+    const knee = generatePlan(
+      profile({ avoid: ['膝'], cardio: 'after' }), [1, 2, 3, 4, 5, 6],
+    );
+    expect(knee.templates.flatMap((t) => t.exercises.map((e) => e.exerciseSlug)))
+      .not.toContain('stair-climber');
+    const waist = generatePlan(
+      profile({ avoid: ['腰'], cardio: 'after' }), [1, 2, 3, 4, 5, 6],
+    );
+    expect(waist.templates.flatMap((t) => t.exercises.map((e) => e.exerciseSlug)))
+      .not.toContain('rowing-machine');
+  });
+
+  it('有氧收尾不與當日動作重複（農夫走路）', () => {
+    const plan = generatePlan(
+      profile({
+        equipment: 'small-studio', sessionMinutes: 90, experience: 'advanced',
+        avoid: ['肩', '腰'], focus: ['腿', '臀', '核心'], cardio: 'after',
+      }),
+      [1, 2, 3, 4, 5, 6],
+    );
+    for (const t of plan.templates) {
+      const slugs = t.exercises.map((e) => e.exerciseSlug);
+      expect(new Set(slugs).size).toBe(slugs.length);
+    }
+  });
+
+  it('小型工作室無名稱含「器械」的動作', () => {
+    const plan = generatePlan(
+      profile({ equipment: 'small-studio', sessionMinutes: 90 }), [1, 2, 4, 5, 6],
+    );
+    for (const t of plan.templates) {
+      for (const e of t.exercises) expect(e.nameZh).not.toContain('器械');
+    }
+  });
+
+  it('單次工作組數封頂 40（2 天 90 分鐘進階）', () => {
+    const plan = generatePlan(
+      profile({
+        goal: 'fat-loss', sessionMinutes: 90, experience: 'advanced',
+        focus: ['腿', '臀', '核心'],
+      }),
+      [1, 4],
+    );
+    for (const t of plan.templates) {
+      const work = t.exercises.filter((e) => e.sets[0]?.targetDurationSec == null)
+        .reduce((n, e) => n + e.sets.length, 0);
+      expect(work).toBeLessThanOrEqual(40);
+    }
+  });
+
+  it('極端組合保底至少 3 動作 8 組（新手居家肌力 45 分避全部）', () => {
+    const plan = generatePlan(
+      profile({
+        goal: 'strength', sessionMinutes: 45, experience: 'beginner',
+        equipment: 'home-dumbbell', avoid: ['膝', '肩', '腰', '手腕', '頸'],
+      }),
+      [1, 2, 4, 5, 6],
+    );
+    for (const t of plan.templates) {
+      const work = t.exercises.filter((e) => e.sets[0]?.targetDurationSec == null);
+      expect(work.length).toBeGreaterThanOrEqual(3);
+      expect(work.reduce((n, e) => n + e.sets.length, 0)).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('加強腿避膝肌力 2 天：股四頭／腿後動作出現', () => {
+    const plan = generatePlan(
+      profile({
+        goal: 'strength', sessionMinutes: 75, avoid: ['膝'],
+        focus: ['腿', '臀', '核心'],
+      }),
+      [1, 4],
+    );
+    const names = plan.templates.flatMap((t) => t.exercises.map((e) => e.nameZh)).join(' ');
+    expect(names).toMatch(/深蹲|腿推|腿彎舉|腿伸展/);
+  });
+});
