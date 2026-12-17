@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  BarChart, Bar, CartesianGrid,
+  Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  BarChart, Bar, CartesianGrid, ComposedChart, Legend,
 } from 'recharts';
 import { EXTRA_EXERCISES, SEED_TEMPLATES } from './seedData';
 import type {
@@ -122,7 +122,8 @@ const GuidedWorkout: React.FC = () => {
   const [movingId, setMovingId] = useState<string | null>(null);
   const [moveValue, setMoveValue] = useState('');
   const [scheduleMsg, setScheduleMsg] = useState('');
-  const [trendSlug, setTrendSlug] = useState<string>(ALL_EXERCISES[0]?.exerciseSlug ?? '');
+  const [trendSlug, setTrendSlug] = useState<string>('');
+  const [trendMuscle, setTrendMuscle] = useState<MuscleGroup | null>(null);
   const [sparkleBurst, setSparkleBurst] = useState<number | null>(null);
   const [clapBurst, setClapBurst] = useState<number | null>(null);
   const [toast, setToast] = useState<{ id: number; title: string; body: string } | null>(null);
@@ -657,9 +658,32 @@ const GuidedWorkout: React.FC = () => {
   const upcoming = schedule.filter((s) => s.scheduledFor.slice(0, 10) >= todayStr).slice(0, 12);
   const prs = useMemo(() => computePRs(sessions), [sessions]);
   const weekly = useMemo(() => weeklyStats(sessions), [sessions]);
+  // 趨勢選單只列已有歷史紀錄的動作，依肌群分頁
+  const trendExercises = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const session of completed) {
+      for (const set of session.sets) {
+        if (!seen.has(set.exerciseSlug)) seen.set(set.exerciseSlug, set.exerciseNameZh);
+      }
+    }
+    return [...seen.entries()].map(([slug, nameZh]) => {
+      const lib = LIBRARY.find((e) => e.slug === slug);
+      return { slug, nameZh: lib?.nameZh ?? nameZh, muscle: lib?.muscle ?? '功能性' as MuscleGroup };
+    });
+  }, [completed]);
+  const trendMuscles = MUSCLE_GROUPS.filter(
+    (m) => trendExercises.some((e) => e.muscle === m),
+  );
+  const activeTrendMuscle = trendMuscle && trendMuscles.includes(trendMuscle)
+    ? trendMuscle
+    : trendMuscles[0];
+  const trendList = trendExercises.filter((e) => e.muscle === activeTrendMuscle);
+  const effectiveTrendSlug = trendList.some((e) => e.slug === trendSlug)
+    ? trendSlug
+    : trendList[0]?.slug ?? '';
   const trendData = useMemo(() => {
     return [...completed].reverse().flatMap((session) => {
-      const sets = session.sets.filter((s) => s.exerciseSlug === trendSlug);
+      const sets = session.sets.filter((s) => s.exerciseSlug === effectiveTrendSlug);
       if (!sets.length) return [];
       return [{
         date: session.startedAt.slice(5, 10),
@@ -667,7 +691,7 @@ const GuidedWorkout: React.FC = () => {
         volume: sets.reduce((sum, s) => sum + setVolumeKg(s), 0),
       }];
     });
-  }, [completed, trendSlug]);
+  }, [completed, effectiveTrendSlug]);
 
   const numField = (
     label: string, value: string, onChange: (v: string) => void, step = '0.5',
@@ -1068,24 +1092,58 @@ const GuidedWorkout: React.FC = () => {
         <div className="space-y-4">
           <div className="rounded-2xl bg-white border border-slate-200 p-4">
             <h3 className="font-black text-slate-700 mb-2">每動作趨勢</h3>
-            <select value={trendSlug} onChange={(e) => setTrendSlug(e.target.value)}
-              className="mb-3 rounded-xl border border-slate-300 px-3 py-2 font-bold">
-              {LIBRARY.map((e) => (
-                <option key={e.slug} value={e.slug}>{e.muscle}｜{e.nameZh}</option>
-              ))}
-            </select>
-            {trendData.length ? (
-              <ResponsiveContainer width="100%" height={200}>
-                <LineChart data={trendData}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="date" fontSize={11} />
-                  <YAxis fontSize={11} />
-                  <Tooltip />
-                  <Line type="monotone" dataKey="maxWeight" name="最大重量 kg" stroke="#4f46e5" />
-                  <Line type="monotone" dataKey="volume" name="總量 kg" stroke="#10b981" />
-                </LineChart>
-              </ResponsiveContainer>
-            ) : <p className="font-bold text-slate-400">此動作尚無紀錄</p>}
+            {trendExercises.length === 0 ? (
+              <p className="font-bold text-slate-400">尚無訓練紀錄，完成訓練後這裡會出現趨勢</p>
+            ) : (
+              <>
+                <div className="flex gap-1 overflow-x-auto pb-1 mb-2">
+                  {trendMuscles.map((m) => (
+                    <button key={m}
+                      onClick={() => setTrendMuscle(m)}
+                      aria-pressed={activeTrendMuscle === m}
+                      className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-black ${
+                        activeTrendMuscle === m
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}>
+                      {m}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1.5 mb-3">
+                  {trendList.map((e) => (
+                    <button key={e.slug}
+                      onClick={() => setTrendSlug(e.slug)}
+                      aria-pressed={effectiveTrendSlug === e.slug}
+                      className={`rounded-full px-3 py-1.5 text-xs font-black ${
+                        effectiveTrendSlug === e.slug
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}>
+                      {e.nameZh}
+                    </button>
+                  ))}
+                </div>
+                {trendData.length ? (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <ComposedChart data={trendData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="date" fontSize={11} />
+                      <YAxis yAxisId="weight" orientation="left" fontSize={11}
+                        stroke="#4f46e5" width={36} />
+                      <YAxis yAxisId="volume" orientation="right" fontSize={11}
+                        stroke="#10b981" width={44} />
+                      <Tooltip formatter={(value, name) => [`${value} kg`, name]} />
+                      <Legend wrapperStyle={{ fontSize: 11, fontWeight: 700 }} />
+                      <Bar yAxisId="volume" dataKey="volume" name="總量（右軸）"
+                        fill="#10b981" fillOpacity={0.45} />
+                      <Line yAxisId="weight" type="monotone" dataKey="maxWeight"
+                        name="最大重量（左軸）" stroke="#4f46e5" strokeWidth={2} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                ) : <p className="font-bold text-slate-400">此動作尚無紀錄</p>}
+              </>
+            )}
           </div>
 
           <div className="rounded-2xl bg-white border border-slate-200 p-4">
@@ -1111,8 +1169,11 @@ const GuidedWorkout: React.FC = () => {
               {prs.map((pr) => (
                 <div key={pr.exerciseSlug} className="rounded-xl bg-slate-50 p-3">
                   <p className="font-black text-slate-800 text-sm">{pr.nameZh}</p>
-                  <p className="text-xs font-bold text-slate-500">
-                    最大 {pr.maxWeightKg}kg｜推估 1RM {pr.best1RM.toFixed(1)}kg
+                  <p className="text-xs font-bold text-slate-500 whitespace-nowrap">
+                    最大 {pr.maxWeightKg}kg
+                  </p>
+                  <p className="text-xs font-bold text-slate-500 whitespace-nowrap">
+                    推估 1RM {pr.best1RM.toFixed(1)}kg
                   </p>
                   <p className="text-xs font-bold text-slate-400">{pr.date}</p>
                 </div>
