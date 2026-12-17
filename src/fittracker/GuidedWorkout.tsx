@@ -10,16 +10,24 @@ import type {
 import {
   autoFinishEndedAt, computePRs, effectiveWeightKg, generateSchedule,
   lastSetsForExercise, prefillPlanFromHistory, propagateSetToRemaining,
-  scheduleKey, sessionDurationMin, setVolumeKg, shouldAutoFinish, weeklyStats,
+  sessionDurationMin, setVolumeKg, shouldAutoFinish, weeklyStats,
 } from './logic';
 import {
   flushSyncQueue, loadQueue, loadSchedule, loadSessions, pullRemoteSessions,
-  queueSessionSync, saveSchedule, saveSessions, uuid,
+  queueSessionSync, saveSchedule, saveSessions, syncScheduleToSupabase, uuid,
 } from './store';
+import {
+  moveScheduledSession, rebuildFutureSchedule, restoreScheduledSession,
+  scheduleExclusionKeys, skipScheduledSession,
+} from './schedule';
+import ScheduleEditorModal from './ScheduleEditorModal';
 import { getSupabase, isSupabaseConfigured } from './supabaseClient';
 import { loadEffectsEnabled } from './effects';
 import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
-import { loadBodyWeightKg, loadProfile, weeklyPlanFromProfile } from './profile';
+import {
+  loadBodyWeightKg, loadProfile, saveProfile, weeklyPlanFromProfile,
+  type TrainingDay,
+} from './profile';
 import {
   MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
   weightModeForSlug,
@@ -110,6 +118,10 @@ const GuidedWorkout: React.FC = () => {
   const [swapTab, setSwapTab] = useState<'推薦' | MuscleGroup>('推薦');
   const [swapQuery, setSwapQuery] = useState('');
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
+  const [scheduleEditorOpen, setScheduleEditorOpen] = useState(false);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const [moveValue, setMoveValue] = useState('');
+  const [scheduleMsg, setScheduleMsg] = useState('');
   const [trendSlug, setTrendSlug] = useState<string>(ALL_EXERCISES[0]?.exerciseSlug ?? '');
   const [sparkleBurst, setSparkleBurst] = useState<number | null>(null);
   const [clapBurst, setClapBurst] = useState<number | null>(null);
@@ -129,7 +141,7 @@ const GuidedWorkout: React.FC = () => {
   // 排程自動產生未來 4 週（規格第 4 段）
   useEffect(() => {
     setSchedule((prev) => {
-      const keys = new Set(prev.map(scheduleKey));
+      const keys = scheduleExclusionKeys(prev);
       const profile = loadProfile();
       const added = generateSchedule(
         new Date(), 4, keys, weeklyPlanFromProfile(profile), profile.trainingTime,
@@ -550,6 +562,83 @@ const GuidedWorkout: React.FC = () => {
     };
   }, [completeSession]);
 
+  // 排程編輯：本機先套用，登入時同步 Supabase；失敗明示雲端未同步
+  const applyScheduleChange = async (
+    next: ScheduledSession[],
+    removedIds: string[] = [],
+    syncRows: ScheduledSession[] = next,
+  ): Promise<string> => {
+    setSchedule(next);
+    saveSchedule(next);
+    const result = await syncScheduleToSupabase(syncRows, removedIds);
+    return result === 'synced'
+      ? '已套用並同步至雲端'
+      : result === 'not-logged-in'
+        ? '已套用至本機（未登入，雲端未同步）'
+        : '已套用至本機；雲端同步失敗，之後可再編輯一次補同步';
+  };
+
+  const handleSaveScheduleSettings = async (
+    trainingDays: TrainingDay[], trainingTime: string,
+  ): Promise<string> => {
+    const profile = { ...loadProfile(), trainingDays, trainingTime };
+    saveProfile(profile);
+    const protectedIds = new Set(
+      sessions.filter((x) => x.status === 'active' && x.scheduledId)
+        .map((x) => x.scheduledId as string),
+    );
+    const { schedule: next, removedIds } = rebuildFutureSchedule(
+      loadSchedule(), trainingDays, trainingTime, new Date(), protectedIds,
+    );
+    const msg = await applyScheduleChange(next, removedIds);
+    // 訓練日／時間同步至 profiles 表（失敗不影響本機，訊息已涵蓋雲端狀態）
+    try {
+      const supabase = getSupabase();
+      const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
+      if (supabase && data.user) {
+        await supabase.from('profiles').upsert({
+          user_id: data.user.id,
+          body_weight_kg: profile.bodyWeightKg,
+          height_cm: profile.heightCm,
+          age: profile.age,
+          sex: profile.sex,
+          goal: profile.goal,
+          session_minutes: profile.sessionMinutes,
+          experience: profile.experience,
+          equipment: profile.equipment,
+          avoid: profile.avoid,
+          focus: profile.focus,
+          cardio: profile.cardio,
+          training_days: profile.trainingDays,
+          training_time: profile.trainingTime,
+        });
+      }
+    } catch {
+      // 本機已套用
+    }
+    return msg;
+  };
+
+  const handleMoveSchedule = async (entry: ScheduledSession) => {
+    if (!moveValue) return;
+    const next = moveScheduledSession(loadSchedule(), entry.id, `${moveValue}:00`);
+    const moved = next.find((x) => x.id === entry.id);
+    setMovingId(null);
+    setScheduleMsg(await applyScheduleChange(next, [], moved ? [moved] : []));
+  };
+
+  const handleSkipSchedule = async (entry: ScheduledSession) => {
+    const next = skipScheduledSession(loadSchedule(), entry.id);
+    const changed = next.find((x) => x.id === entry.id);
+    setScheduleMsg(await applyScheduleChange(next, [], changed ? [changed] : []));
+  };
+
+  const handleRestoreSchedule = async (entry: ScheduledSession) => {
+    const next = restoreScheduledSession(loadSchedule(), entry.id);
+    const changed = next.find((x) => x.id === entry.id);
+    setScheduleMsg(await applyScheduleChange(next, [], changed ? [changed] : []));
+  };
+
   const signIn = async () => {
     const supabase = getSupabase();
     if (!supabase) return;
@@ -684,19 +773,77 @@ const GuidedWorkout: React.FC = () => {
               </button>
             ))}
           </div>
-          <h3 className="font-black text-slate-700">未來排程（4+1 自動產生，均 19:00）</h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-black text-slate-700">未來排程（依訓練日自動產生）</h3>
+            <button onClick={() => setScheduleEditorOpen(true)}
+              className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-black text-slate-600">
+              編輯排程
+            </button>
+          </div>
+          {scheduleMsg && (
+            <p className="text-xs font-black text-emerald-600">{scheduleMsg}</p>
+          )}
           {upcoming.map((s) => (
-            <div key={s.id} className="flex items-center justify-between rounded-2xl bg-white border border-slate-200 p-3">
-              <div>
-                <p className="font-black text-slate-800">
-                  {s.scheduledFor.slice(0, 10)} {findTemplate(templates, s.templateSlug).titleZh}
-                  {s.optional && <span className="ml-2 text-xs text-amber-600">選修</span>}
-                </p>
-                <p className="text-xs font-bold text-slate-400">{s.status === 'completed' ? '已完成' : '待練'}</p>
+            <div key={s.id} className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-black text-slate-800">
+                    {s.scheduledFor.slice(0, 10)} {s.scheduledFor.slice(11, 16)}{' '}
+                    {findTemplate(templates, s.templateSlug).titleZh}
+                    {s.optional && <span className="ml-2 text-xs text-amber-600">選修</span>}
+                  </p>
+                  <p className="text-xs font-bold text-slate-400">
+                    {s.status === 'completed' ? '已完成' : s.status === 'skipped' ? '已跳過' : '待練'}
+                  </p>
+                </div>
+                {s.status === 'planned' && (
+                  <button onClick={() => startSession(s.templateSlug, s.id)}
+                    className="rounded-xl bg-indigo-600 px-4 py-2 font-black text-white">開始</button>
+                )}
               </div>
-              {s.status !== 'completed' && (
-                <button onClick={() => startSession(s.templateSlug, s.id)}
-                  className="rounded-xl bg-indigo-600 px-4 py-2 font-black text-white">開始</button>
+              {s.status === 'planned' && (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => {
+                      setMovingId(movingId === s.id ? null : s.id);
+                      setMoveValue(s.scheduledFor.slice(0, 16));
+                    }}
+                    className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
+                    移動
+                  </button>
+                  <button onClick={() => void handleSkipSchedule(s)}
+                    className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
+                    跳過這次
+                  </button>
+                </div>
+              )}
+              {s.status === 'skipped' && (
+                <button onClick={() => void handleRestoreSchedule(s)}
+                  className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
+                  恢復這次
+                </button>
+              )}
+              {movingId === s.id && s.status === 'planned' && (
+                <div className="flex gap-2 flex-wrap items-center">
+                  <input
+                    type="datetime-local"
+                    value={moveValue}
+                    onChange={(e) => setMoveValue(e.target.value)}
+                    aria-label="移動到日期時間"
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700"
+                  />
+                  <button onClick={() => void handleMoveSchedule(s)}
+                    className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-black text-white">
+                    確認移動
+                  </button>
+                  <button onClick={() => setMovingId(null)}
+                    className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-black text-slate-600">
+                    取消
+                  </button>
+                  <p className="w-full text-[10px] font-bold text-slate-400">
+                    只移動這一次，不影響其他週的排程。
+                  </p>
+                </div>
               )}
             </div>
           ))}
@@ -973,6 +1120,13 @@ const GuidedWorkout: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      {scheduleEditorOpen && (
+        <ScheduleEditorModal
+          templates={templates}
+          onClose={() => setScheduleEditorOpen(false)}
+          onSave={handleSaveScheduleSettings}
+        />
       )}
     </div>
   );

@@ -102,6 +102,54 @@ export async function pullRemoteSessions(
   return merged;
 }
 
+export type ScheduleSyncResult = 'synced' | 'not-logged-in' | 'failed';
+
+/**
+ * 排程同步至 Supabase scheduled_sessions（僅使用者在排程編輯器操作時呼叫，
+ * 開頁自動產生不觸發，避免未經操作就改動雲端資料）。
+ * upsert 傳入的排程列，刪除 removedIds（重產時清除的未來未完成排程）。
+ * 未登入回 'not-logged-in'，失敗回 'failed'，本機資料不受影響。
+ */
+export async function syncScheduleToSupabase(
+  schedule: ScheduledSession[],
+  removedIds: string[] = [],
+): Promise<ScheduleSyncResult> {
+  const supabase = getSupabase();
+  if (!supabase) return 'not-logged-in';
+  try {
+    const { data: auth } = await supabase.auth.getUser();
+    const user = auth.user;
+    if (!user) return 'not-logged-in';
+    if (removedIds.length) {
+      const { error } = await supabase
+        .from('scheduled_sessions')
+        .delete()
+        .eq('user_id', user.id)
+        .in('id', removedIds);
+      if (error) throw error;
+    }
+    if (schedule.length) {
+      const { error } = await supabase.from('scheduled_sessions').upsert(
+        schedule.map((s) => ({
+          id: s.id,
+          user_id: user.id,
+          template_slug: s.templateSlug,
+          // 本機 ISO 無時區，轉為 instant 存 timestamptz
+          scheduled_for: new Date(s.scheduledFor).toISOString(),
+          optional: s.optional,
+          status: s.status,
+          updated_at: new Date().toISOString(),
+        })),
+      );
+      if (error) throw error;
+    }
+    return 'synced';
+  } catch (e) {
+    console.error('排程同步失敗，本機已套用', e);
+    return 'failed';
+  }
+}
+
 export function uuid(): string {
   return crypto.randomUUID();
 }

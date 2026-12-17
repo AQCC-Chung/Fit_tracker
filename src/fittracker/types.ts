@@ -35,6 +35,8 @@ export interface ScheduledSession {
   scheduledFor: string; // ISO local datetime
   optional: boolean;
   status: 'planned' | 'completed' | 'skipped' | 'postponed';
+  /** 單次移動的原日期時間（累積）；自動產生排程時排除，避免原日期被補回來 */
+  movedFrom?: string[];
 }
 
 export interface SetRecord {
