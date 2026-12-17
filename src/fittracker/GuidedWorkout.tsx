@@ -14,7 +14,7 @@ import {
 } from './logic';
 import {
   flushSyncQueue, loadQueue, loadSchedule, loadSessions, pullRemoteSessions,
-  queueSessionSync, saveSchedule, saveSessions, syncScheduleToSupabase, uuid,
+  queueSessionSync, saveQueue, saveSchedule, saveSessions, syncScheduleToSupabase, uuid,
 } from './store';
 import {
   moveScheduledSession, rebuildFutureSchedule, restoreScheduledSession,
@@ -135,6 +135,8 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const [clapBurst, setClapBurst] = useState<number | null>(null);
   const [toast, setToast] = useState<{ id: number; title: string; body: string } | null>(null);
   const [confirmFinish, setConfirmFinish] = useState(false);
+  const [workoutOpen, setWorkoutOpen] = useState(false);
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
   const restTimer = useRef<number | null>(null);
   const sparkleTimer = useRef<number | null>(null);
   const clapTimer = useRef<number | null>(null);
@@ -279,6 +281,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       syncedAt: null,
     };
     persist([...sessions, session]);
+    setWorkoutOpen(true);
     queueSessionSync(session);
     setQueueCount(loadQueue().length);
     void tryFlush();
@@ -507,6 +510,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   };
 
   const completeSession = useCallback((done: WorkoutSession, celebrate: boolean) => {
+    setWorkoutOpen(false);
     setSessions((prev) => {
       const next = prev.map((s) => (s.id === done.id ? done : s));
       saveSessions(next);
@@ -545,6 +549,29 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       { ...active, status: 'completed', endedAt: new Date().toISOString() },
       true,
     );
+  };
+
+  // 放棄訓練：刪除本機 session、清掉待同步佇列，並 best-effort 刪雲端列
+  // （set_records 由 FK cascade 一併刪除）。誤按開始、或練錯課表時使用。
+  const abandonSession = async () => {
+    if (!active) return;
+    const id = active.id;
+    setConfirmAbandon(false);
+    setWorkoutOpen(false);
+    clearRest();
+    setSessions((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      saveSessions(next);
+      return next;
+    });
+    saveQueue(loadQueue().filter((op) => op.sessionId !== id));
+    setQueueCount(loadQueue().length);
+    try {
+      const supabase = getSupabase();
+      if (supabase) await supabase.from('sessions').delete().eq('id', id);
+    } catch {
+      // 本機已刪除；雲端殘留的 active 列不影響彙總同步
+    }
   };
 
   // 閒置自動結束：最後一筆紀錄後 30 分鐘無新增 → 結束時間定為最後一筆 +5 分鐘。
@@ -816,8 +843,31 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
         </div>
       )}
 
-      {tab === 'today' && !active && (
+      {confirmAbandon && active && (
+        <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40 backdrop-blur-sm" onClick={() => setConfirmAbandon(false)}>
+          <div className="ft-sheet ft-bg w-full max-w-md rounded-t-[2rem] p-6 pb-[calc(24px+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+            <h2 className="ft-text text-lg font-extrabold">放棄這次訓練？</h2>
+            <p className="ft-sub mt-1 text-sm">{active.titleZh}｜已完成 {active.sets.length} 組，放棄後紀錄將刪除、無法復原。</p>
+            <button onClick={() => void abandonSession()} className="mt-5 w-full rounded-full bg-red-600 py-3.5 font-extrabold text-white">放棄並刪除</button>
+            <button onClick={() => setConfirmAbandon(false)} className="ft-muted-bg ft-text mt-2 w-full rounded-full py-3.5 font-bold">繼續訓練</button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'today' && (!active || !workoutOpen) && (
         <div className="space-y-3">
+          {active && (
+            <div className="ft-hero rounded-3xl p-5">
+              <p className="ft-hero-sub text-xs font-bold">訓練進行中｜已完成 {active.sets.length} 組</p>
+              <h3 className="text-2xl font-extrabold tracking-tight">{active.titleZh}</h3>
+              <div className="mt-4 flex gap-2">
+                <button onClick={() => setWorkoutOpen(true)}
+                  className="ft-accent flex-1 rounded-full py-3 font-extrabold">繼續訓練</button>
+                <button onClick={() => setConfirmAbandon(true)}
+                  className="rounded-full border border-current px-5 py-3 font-bold opacity-80">放棄</button>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             {templates.map((t) => (
               <button key={t.slug} onClick={() => startSession(t.slug, null)}
@@ -904,14 +954,18 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
         </div>
       )}
 
-      {tab === 'today' && active && curExercise && (
+      {tab === 'today' && active && workoutOpen && curExercise && (
         <div className="space-y-3">
           <div className="ft-hero rounded-3xl p-5">
-            <p className="ft-hero-sub text-xs font-bold">{active.title}｜已完成 {active.sets.length} 組</p>
-            <h3 className="text-2xl font-extrabold tracking-tight">{curExercise.nameZh}</h3>
-            <p className="text-xs ft-sub">{curExercise.notesZh}</p>
+            <div className="flex items-center justify-between">
+              <button onClick={() => setWorkoutOpen(false)} aria-label="返回今日頁"
+                className="rounded-full border border-current px-3 py-1.5 text-xs font-extrabold opacity-80">‹ 返回</button>
+              <p className="ft-hero-sub text-xs font-bold">{active.title}｜已完成 {active.sets.length} 組</p>
+            </div>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-tight">{curExercise.nameZh}</h3>
+            <p className="ft-hero-sub text-xs">{curExercise.notesZh}</p>
             {curExercise.supersetGroup && (
-              <p className="text-xs font-extrabold text-amber-300">超級組 {curExercise.supersetGroup}：與相鄰動作無縫銜接</p>
+              <p className="ft-hero-sub text-xs font-extrabold underline underline-offset-2">超級組 {curExercise.supersetGroup}：與相鄰動作無縫銜接</p>
             )}
           </div>
 
@@ -994,7 +1048,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <div className="flex gap-2">
               <button onClick={addSet} className="flex-1 rounded-xl ft-muted-bg py-2 font-extrabold ft-sub">加一組</button>
               <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl ft-muted-bg py-2 font-extrabold ft-sub">換動作</button>
-              <button onClick={finishSession} className="flex-1 rounded-xl ft-hero py-2 font-extrabold">完成訓練</button>
+              <button onClick={finishSession} className="ft-muted-bg ft-text flex-1 rounded-xl py-2 font-extrabold">完成訓練</button>
             </div>
             {swapOpen && (() => {
               const current = LIBRARY.find((e) => e.slug === curExercise.exerciseSlug);

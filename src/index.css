@@ -54,4 +54,5 @@ body{
 @media (prefers-reduced-motion: reduce){
   .ft-sheet{animation:none}
 }
-input,select,textarea{color:var(--text)}
+input,select,textarea{color:var(--text);background:var(--muted-bg)}
+input::placeholder,textarea::placeholder{color:var(--sub)}
