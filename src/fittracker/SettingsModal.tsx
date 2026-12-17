@@ -16,6 +16,9 @@ import {
   backendSetupLink, clearBackendConfig, getBackendConfig, saveBackendConfig,
 } from './supabaseClient';
 import QuestionnaireModal from './QuestionnaireModal';
+// 一鍵建置 SQL 唯一來源為 supabase/setup.sql，build 時以 ?raw 內嵌，
+// 前端複製到的永遠與 repo 同一份，不另存副本避免漂移。
+import setupSql from '../../supabase/setup.sql?raw';
 
 
 interface Props {
@@ -67,6 +70,26 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   const [backendKey, setBackendKey] = useState(backend?.custom ? backend.anonKey : '');
   const [backendMsg, setBackendMsg] = useState('');
   const [showQuestionnaire, setShowQuestionnaire] = useState(false);
+  const [sqlMsg, setSqlMsg] = useState('');
+  const [showSqlFallback, setShowSqlFallback] = useState(false);
+  const sqlTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleCopySetupSql = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(setupSql);
+      setShowSqlFallback(false);
+      setSqlMsg('建置 SQL 已複製，貼進自己 Supabase 的 SQL Editor 執行一次即可');
+    } catch {
+      // 剪貼簿不可用（權限／非安全環境）時顯示全文供手動全選複製
+      setShowSqlFallback(true);
+      setSqlMsg('自動複製失敗，請在下方文字框全選複製');
+      requestAnimationFrame(() => {
+        sqlTextareaRef.current?.focus();
+        sqlTextareaRef.current?.select();
+      });
+    }
+  };
 
   const handleSaveProfile = async () => {
     saveProfile(profile);
@@ -341,6 +364,37 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
             </button>
           )}
           {backendMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{backendMsg}</p>}
+        </div>
+
+        {/* Setup SQL (bring your own Supabase) */}
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
+          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">建置 SQL</p>
+          <p className="text-[10px] text-slate-400 ml-1">
+            自建後端用：複製全文，貼進自己 Supabase 專案的 SQL Editor 執行一次（建表＋RLS＋動作庫）。
+            SQL 隨網站更新，複製到的永遠是最新版；日後有更新時重跑一次即可（冪等，不傷既有資料）。
+          </p>
+          <button
+            onClick={() => void handleCopySetupSql()}
+            className="w-full flex items-center gap-3 p-4 bg-indigo-50 rounded-2xl hover:bg-indigo-100 transition-all"
+          >
+            <span className="text-lg">🗄️</span>
+            <div className="text-left">
+              <span className="text-xs font-black text-indigo-700 block">複製建置 SQL 全文</span>
+              <span className="text-[10px] text-indigo-400">貼進自己 Supabase SQL Editor，按 Run</span>
+            </div>
+          </button>
+          {sqlMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{sqlMsg}</p>}
+          {showSqlFallback && (
+            <textarea
+              ref={sqlTextareaRef}
+              readOnly
+              value={setupSql}
+              rows={8}
+              aria-label="建置 SQL 全文"
+              onFocus={(e) => e.target.select()}
+              className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-[10px] font-mono text-slate-600 focus:outline-none focus:border-indigo-500"
+            />
+          )}
         </div>
 
         {/* Data Section */}
