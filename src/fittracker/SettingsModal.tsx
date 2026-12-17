@@ -34,21 +34,21 @@ const Toggle: React.FC<{
   value: boolean;
   onToggle: () => void;
 }> = ({ icon, title, desc, value, onToggle }) => (
-  <div className="flex items-center justify-between bg-slate-50 p-4 rounded-2xl">
+  <div className="flex items-center justify-between ft-bg p-4 rounded-2xl">
     <div className="flex items-center gap-3">
       <span className="text-lg">{icon}</span>
       <div>
-        <p className="text-xs font-black text-slate-700">{title}</p>
-        <p className="text-[10px] text-slate-400">{desc}</p>
+        <p className="text-xs font-extrabold ft-text">{title}</p>
+        <p className="text-[11px] ft-sub">{desc}</p>
       </div>
     </div>
     <button
       onClick={onToggle}
       aria-pressed={value}
       aria-label={`切換${title}`}
-      className={`w-12 h-7 rounded-full transition-all relative shrink-0 ${value ? 'bg-indigo-600' : 'bg-slate-300'}`}
+      className={`w-12 h-7 rounded-full transition-all relative shrink-0 ${value ? 'ft-accent' : 'ft-muted-bg'}`}
     >
-      <div className={`w-5 h-5 bg-white rounded-full shadow absolute top-1 transition-all ${value ? 'left-6' : 'left-1'}`} />
+      <div className={`w-5 h-5 ft-card-bg rounded-full shadow absolute top-1 transition-all ${value ? 'left-6' : 'left-1'}`} />
     </button>
   </div>
 );
@@ -154,22 +154,22 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-sm animate-in fade-in" onClick={onClose}>
+    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in" onClick={onClose}>
       <div
-        className="bg-slate-50 w-full max-w-md h-[90vh] sm:h-auto sm:max-h-[90vh] rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl p-6 sm:p-8 space-y-4 overflow-y-auto"
+        className="ft-sheet ft-bg w-full max-w-md h-[90vh] sm:h-auto sm:max-h-[90vh] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl p-6 sm:p-8 space-y-4 overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex justify-between items-center mb-2 px-2">
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight">設定</h2>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center hover:bg-slate-300 hover:text-slate-700 transition-colors">
+          <h2 className="text-2xl font-extrabold ft-text tracking-tight">設定</h2>
+          <button onClick={onClose} className="w-8 h-8 rounded-full ft-muted-bg ft-sub flex items-center justify-center hover:ft-muted-bg hover:ft-text transition-colors">
             <span className="sr-only">關閉</span>
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
         {/* Guided Workout */}
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-4">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">引導訓練</p>
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-4">
+          <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">引導訓練</p>
           <Toggle
             icon="✨"
             title="完成效果"
@@ -203,12 +203,12 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
               setShowRpe(next);
             }}
           />
-          <div className="bg-slate-50 p-4 rounded-2xl">
+          <div className="ft-bg p-4 rounded-2xl">
             <div className="flex items-center gap-3">
               <span className="text-lg">🏁</span>
               <div>
-                <p className="text-xs font-black text-slate-700">自動結束閒置時間</p>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs font-extrabold ft-text">自動結束閒置時間</p>
+                <p className="text-[11px] ft-sub">
                   最後一筆紀錄後無新增達此時間，自動結束訓練（結束時間為最後一筆後 5 分鐘）
                 </p>
               </div>
@@ -221,10 +221,10 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
                     saveAutoFinishMin(min);
                     setAutoFinishMin(min);
                   }}
-                  className={`flex-1 py-2 rounded-xl text-xs font-black transition-all ${
+                  className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition-all ${
                     autoFinishMin === min
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-white text-slate-500 border border-slate-200'
+                      ? 'ft-accent'
+                      : 'ft-card-bg ft-sub border ft-border'
                   }`}
                 >
                   {min} 分鐘
@@ -235,35 +235,35 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
         </div>
 
         {/* Sync Status */}
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">同步狀態</p>
-          <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
-            <p className="text-xs font-black text-slate-700">
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">同步狀態</p>
+          <div className="ft-bg p-4 rounded-2xl space-y-1">
+            <p className="text-xs font-extrabold ft-text">
               {syncEmail ? `已登入：${syncEmail}` : '尚未登入 Supabase'}
             </p>
-            <p className="text-[10px] text-slate-400">
+            <p className="text-[11px] ft-sub">
               待同步 {queueCount} 筆。訓練完成後自動上傳，Muse 晚間排程記錄至核心運算。
             </p>
-            {syncMsg && <p className="text-[10px] font-black text-indigo-600">{syncMsg}</p>}
+            {syncMsg && <p className="text-[11px] font-extrabold ft-accent-text">{syncMsg}</p>}
           </div>
           <button
             onClick={() => void handleSyncNow()}
             disabled={syncing}
-            className="w-full flex items-center gap-3 p-4 bg-indigo-50 rounded-2xl hover:bg-indigo-100 transition-all disabled:opacity-50"
+            className="w-full flex items-center gap-3 p-4 ft-accent-soft rounded-2xl hover:ft-accent-soft transition-all disabled:opacity-50"
           >
             <span className="text-lg">{syncing ? '⏳' : '🔄'}</span>
             <div className="text-left">
-              <span className="text-xs font-black text-indigo-700 block">
+              <span className="text-xs font-extrabold ft-accent-text block">
                 {syncing ? '同步中...' : '立即同步'}
               </span>
-              <span className="text-[10px] text-indigo-400">把待同步佇列送上 Supabase</span>
+              <span className="text-[11px] ft-accent-text">把待同步佇列送上 Supabase</span>
             </div>
           </button>
         </div>
 
         {/* Profile (parameterized) */}
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
-          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">個人檔案</p>
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">個人檔案</p>
           <div className="grid grid-cols-3 gap-3">
             {([
               { label: '體重 (kg)', key: 'bodyWeightKg', step: '0.1' },
@@ -271,36 +271,36 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
               { label: '年齡 (y)', key: 'age', step: '1' },
             ] as const).map((item) => (
               <div key={item.key} className="space-y-1">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">{item.label}</label>
+                <label className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">{item.label}</label>
                 <input
                   type="number"
                   inputMode="decimal"
                   step={item.step}
                   value={profile[item.key] || ''}
                   onChange={(e) => setProfile({ ...profile, [item.key]: Number(e.target.value) })}
-                  className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-sm font-black text-slate-700 focus:outline-none focus:border-indigo-500 transition-all text-center"
+                  className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-sm font-extrabold ft-text focus:outline-none focus:ft-border-accent transition-all text-center"
                 />
               </div>
             ))}
           </div>
-          <p className="text-[10px] text-slate-400 ml-1">
+          <p className="text-[11px] ft-sub ml-1">
             體重用於輔助引體與自體重動作的實際負荷計算；熱量計算以試算表公式為準。
           </p>
           <button
             onClick={() => void handleSaveProfile()}
-            className="w-full p-3 bg-indigo-600 text-white rounded-2xl text-xs font-black"
+            className="w-full p-3 ft-accent rounded-2xl text-xs font-extrabold"
           >
             儲存個人檔案
           </button>
-          {profileMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{profileMsg}</p>}
+          {profileMsg && <p className="text-[11px] font-extrabold ft-success-text ml-1">{profileMsg}</p>}
           <button
             onClick={() => setShowQuestionnaire(true)}
-            className="w-full flex items-center gap-3 p-4 bg-indigo-50 rounded-2xl hover:bg-indigo-100 transition-all"
+            className="w-full flex items-center gap-3 p-4 ft-accent-soft rounded-2xl hover:ft-accent-soft transition-all"
           >
             <span className="text-lg">📋</span>
             <div className="text-left">
-              <span className="text-xs font-black text-indigo-700 block">問卷產生課表</span>
-              <span className="text-[10px] text-indigo-400">
+              <span className="text-xs font-extrabold ft-accent-text block">問卷產生課表</span>
+              <span className="text-[11px] ft-accent-text">
                 依目標／天數／器材／傷病產生課表，預覽後才套用
               </span>
             </div>
@@ -308,9 +308,9 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
         </div>
 
         {/* Backend Connection (bring your own Supabase) */}
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
-          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">後端連線</p>
-          <p className="text-[10px] text-slate-400 ml-1">
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">後端連線</p>
+          <p className="text-[11px] ft-sub ml-1">
             目前：{backend?.custom ? `自訂後端 ${backend.url}` : '預設後端'}。
             填入自己的 Supabase Project URL 與 anon key 後，資料存入自己的專案（anon key 為公開金鑰，保護靠 RLS）。
           </p>
@@ -318,13 +318,13 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
             value={backendUrl}
             onChange={(e) => setBackendUrl(e.target.value)}
             placeholder="Supabase Project URL"
-            className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
+            className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-xs font-bold ft-text focus:outline-none focus:ft-border-accent"
           />
           <input
             value={backendKey}
             onChange={(e) => setBackendKey(e.target.value)}
             placeholder="anon key"
-            className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
+            className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-xs font-bold ft-text focus:outline-none focus:ft-border-accent"
           />
           <div className="flex gap-2">
             <button
@@ -336,7 +336,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
                 saveBackendConfig(backendUrl, backendKey);
                 setBackendMsg('已儲存，重新整理後連到自訂後端');
               }}
-              className="flex-1 p-3 bg-indigo-600 text-white rounded-2xl text-xs font-black"
+              className="flex-1 p-3 ft-accent rounded-2xl text-xs font-extrabold"
             >
               儲存後端設定
             </button>
@@ -347,7 +347,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
                 setBackendKey('');
                 setBackendMsg('已清除，重新整理後回到預設後端');
               }}
-              className="flex-1 p-3 bg-slate-100 text-slate-600 rounded-2xl text-xs font-black"
+              className="flex-1 p-3 ft-muted-bg ft-sub rounded-2xl text-xs font-extrabold"
             >
               回到預設
             </button>
@@ -358,32 +358,32 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
                 void navigator.clipboard?.writeText(backendSetupLink(backendUrl.trim(), backendKey.trim()));
                 setBackendMsg('設定連結已複製，對方點開即自動填入');
               }}
-              className="w-full p-3 bg-indigo-50 text-indigo-700 rounded-2xl text-xs font-black"
+              className="w-full p-3 ft-accent-soft ft-accent-text rounded-2xl text-xs font-extrabold"
             >
               複製設定連結（給其他裝置／使用者）
             </button>
           )}
-          {backendMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{backendMsg}</p>}
+          {backendMsg && <p className="text-[11px] font-extrabold ft-success-text ml-1">{backendMsg}</p>}
         </div>
 
         {/* Setup SQL (bring your own Supabase) */}
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
-          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">建置 SQL</p>
-          <p className="text-[10px] text-slate-400 ml-1">
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">建置 SQL</p>
+          <p className="text-[11px] ft-sub ml-1">
             自建後端用：複製全文，貼進自己 Supabase 專案的 SQL Editor 執行一次（建表＋RLS＋動作庫）。
             SQL 隨網站更新，複製到的永遠是最新版；日後有更新時重跑一次即可（冪等，不傷既有資料）。
           </p>
           <button
             onClick={() => void handleCopySetupSql()}
-            className="w-full flex items-center gap-3 p-4 bg-indigo-50 rounded-2xl hover:bg-indigo-100 transition-all"
+            className="w-full flex items-center gap-3 p-4 ft-accent-soft rounded-2xl hover:ft-accent-soft transition-all"
           >
             <span className="text-lg">🗄️</span>
             <div className="text-left">
-              <span className="text-xs font-black text-indigo-700 block">複製建置 SQL 全文</span>
-              <span className="text-[10px] text-indigo-400">貼進自己 Supabase SQL Editor，按 Run</span>
+              <span className="text-xs font-extrabold ft-accent-text block">複製建置 SQL 全文</span>
+              <span className="text-[11px] ft-accent-text">貼進自己 Supabase SQL Editor，按 Run</span>
             </div>
           </button>
-          {sqlMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{sqlMsg}</p>}
+          {sqlMsg && <p className="text-[11px] font-extrabold ft-success-text ml-1">{sqlMsg}</p>}
           {showSqlFallback && (
             <textarea
               ref={sqlTextareaRef}
@@ -392,23 +392,23 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
               rows={8}
               aria-label="建置 SQL 全文"
               onFocus={(e) => e.target.select()}
-              className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-[10px] font-mono text-slate-600 focus:outline-none focus:border-indigo-500"
+              className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-[11px] font-mono ft-sub focus:outline-none focus:ft-border-accent"
             />
           )}
         </div>
 
         {/* Data Section */}
-        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
-          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">資料管理</p>
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">資料管理</p>
 
           <button
             onClick={onDownload}
-            className="w-full flex items-center gap-3 p-4 bg-indigo-50 rounded-2xl hover:bg-indigo-100 transition-all"
+            className="w-full flex items-center gap-3 p-4 ft-accent-soft rounded-2xl hover:ft-accent-soft transition-all"
           >
             <span className="text-lg">📥</span>
             <div className="text-left">
-              <span className="text-xs font-black text-indigo-700 block">下載備份檔</span>
-              <span className="text-[10px] text-indigo-400">匯出 JSON：本機訓練紀錄、排程與個人檔案</span>
+              <span className="text-xs font-extrabold ft-accent-text block">下載備份檔</span>
+              <span className="text-[11px] ft-accent-text">匯出 JSON：本機訓練紀錄、排程與個人檔案</span>
             </div>
           </button>
 
@@ -418,8 +418,8 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
           >
             <span className="text-lg">📤</span>
             <div className="text-left">
-              <span className="text-xs font-black text-amber-700 block">匯入資料</span>
-              <span className="text-[10px] text-amber-400">從 JSON 備份檔還原（舊版備份亦可）</span>
+              <span className="text-xs font-extrabold text-amber-700 block">匯入資料</span>
+              <span className="text-[11px] text-amber-400">從 JSON 備份檔還原（舊版備份亦可）</span>
             </div>
           </button>
           <input ref={fileInputRef} type="file" accept=".json" onChange={handleFileChange} className="hidden" />

@@ -75,20 +75,20 @@ const ScheduleEditorModal: React.FC<Props> = ({ templates, onClose, onSave }) =>
   };
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-sm" onClick={onClose}>
+    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="bg-slate-50 w-full max-w-md rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl p-6 space-y-5 max-h-[92vh] overflow-y-auto"
+        className="ft-sheet ft-bg w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl p-6 space-y-5 max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-center px-1">
-          <h2 className="text-xl font-black text-slate-800">編輯排程</h2>
-          <button onClick={onClose} aria-label="關閉" className="w-8 h-8 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center">
+          <h2 className="text-xl font-extrabold ft-text">編輯排程</h2>
+          <button onClick={onClose} aria-label="關閉" className="w-8 h-8 rounded-full ft-muted-bg ft-sub flex items-center justify-center">
             ✕
           </button>
         </div>
 
         <div className="space-y-2">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+          <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">
             每週訓練日（已選 {weekdays.length} 天）
           </p>
           <div className="flex gap-2">
@@ -97,10 +97,10 @@ const ScheduleEditorModal: React.FC<Props> = ({ templates, onClose, onSave }) =>
                 key={d}
                 aria-pressed={weekdays.includes(d)}
                 onClick={() => toggleWeekday(d)}
-                className={`flex-1 py-2 rounded-xl text-xs font-black transition-all ${
+                className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition-all ${
                   weekdays.includes(d)
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-white text-slate-500 border border-slate-200'
+                    ? 'ft-accent'
+                    : 'ft-card-bg ft-sub border ft-border'
                 }`}
               >
                 {WEEKDAY_LABELS[d]}
@@ -108,35 +108,35 @@ const ScheduleEditorModal: React.FC<Props> = ({ templates, onClose, onSave }) =>
             ))}
           </div>
           {weekdays.length === 0 && (
-            <p className="text-[10px] font-black text-rose-500">至少選一天</p>
+            <p className="text-[11px] font-extrabold text-rose-500">至少選一天</p>
           )}
         </div>
 
         <div className="space-y-2">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">訓練時間</p>
+          <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">訓練時間</p>
           <input
             type="time"
             value={time}
             onChange={(e) => { setTime(e.target.value); setMsg(''); }}
-            className="w-full bg-white border-2 border-slate-100 p-3 rounded-2xl text-sm font-black text-slate-700 text-center focus:outline-none focus:border-indigo-500"
+            className="w-full ft-card-bg border-2 ft-border p-3 rounded-2xl text-sm font-extrabold ft-text text-center focus:outline-none focus:ft-border-accent"
           />
         </div>
 
-        <div className="bg-white p-4 rounded-3xl border border-slate-100 space-y-2">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">每一天練哪份課表</p>
+        <div className="ft-card-bg p-4 rounded-3xl border ft-border space-y-2">
+          <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest">每一天練哪份課表</p>
           {previewDays.length === 0 && (
-            <p className="text-xs font-bold text-slate-400">尚未選擇訓練日</p>
+            <p className="text-xs font-bold ft-sub">尚未選擇訓練日</p>
           )}
           {previewDays.map((d) => (
             <div key={d.weekday} className="flex items-center gap-2">
-              <span className="text-sm font-bold text-slate-700 w-20 shrink-0">
+              <span className="text-sm font-bold ft-text w-20 shrink-0">
                 週{WEEKDAY_LABELS[d.weekday]} {time}
               </span>
               <select
                 aria-label={`週${WEEKDAY_LABELS[d.weekday]}課表`}
                 value={d.templateSlug}
                 onChange={(e) => setAssignment(d.weekday, { templateSlug: e.target.value })}
-                className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-sm font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
+                className="flex-1 min-w-0 ft-bg border ft-border rounded-xl px-2 py-2 text-sm font-bold ft-text focus:outline-none focus:ft-border-accent"
               >
                 {!templates.some((t) => t.slug === d.templateSlug) && (
                   <option value={d.templateSlug}>{titleOf(d.templateSlug)}</option>
@@ -148,17 +148,17 @@ const ScheduleEditorModal: React.FC<Props> = ({ templates, onClose, onSave }) =>
               <button
                 aria-pressed={d.optional}
                 onClick={() => setAssignment(d.weekday, { optional: !d.optional })}
-                className={`shrink-0 px-2 py-2 rounded-xl text-xs font-black transition-all ${
+                className={`shrink-0 px-2 py-2 rounded-xl text-xs font-extrabold transition-all ${
                   d.optional
                     ? 'bg-amber-100 text-amber-700 border border-amber-200'
-                    : 'bg-white text-slate-400 border border-slate-200'
+                    : 'ft-card-bg ft-sub border ft-border'
                 }`}
               >
                 選修
               </button>
             </div>
           ))}
-          <p className="text-[10px] text-slate-400">
+          <p className="text-[11px] ft-sub">
             每一天可自行選擇課表，同一份課表可排多天；標記「選修」的天不練也不算缺席。
           </p>
         </div>
@@ -171,11 +171,11 @@ const ScheduleEditorModal: React.FC<Props> = ({ templates, onClose, onSave }) =>
         <button
           disabled={!canSave || saving}
           onClick={() => void handleSave()}
-          className="w-full p-3 bg-indigo-600 text-white rounded-2xl text-sm font-black disabled:opacity-40"
+          className="w-full p-3 ft-accent rounded-2xl text-sm font-extrabold disabled:opacity-40"
         >
           {saving ? '儲存中…' : '儲存排程設定'}
         </button>
-        {msg && <p className="text-[11px] font-black text-emerald-600">{msg}</p>}
+        {msg && <p className="text-[11px] font-extrabold ft-success-text">{msg}</p>}
       </div>
     </div>
   );

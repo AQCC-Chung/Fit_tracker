@@ -44,7 +44,7 @@ const CARDIO: { value: UserProfile['cardio']; label: string }[] = [
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <div className="space-y-2">
-    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">{title}</p>
+    <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">{title}</p>
     {children}
   </div>
 );
@@ -60,10 +60,10 @@ function ChipRow<T extends string | number>(props: {
         <button
           key={String(o.value)}
           onClick={() => props.onChange(o.value)}
-          className={`px-3 py-2 rounded-xl text-xs font-black transition-all ${
+          className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-all ${
             props.value === o.value
-              ? 'bg-indigo-600 text-white'
-              : 'bg-white text-slate-500 border border-slate-200'
+              ? 'ft-accent'
+              : 'ft-card-bg ft-sub border ft-border'
           }`}
         >
           {o.label}
@@ -86,8 +86,8 @@ const MultiChips: React.FC<{
           key={o}
           aria-pressed={active}
           onClick={() => onChange(active ? value.filter((v) => v !== o) : [...value, o])}
-          className={`px-3 py-2 rounded-xl text-xs font-black transition-all ${
-            active ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500 border border-slate-200'
+          className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-all ${
+            active ? 'ft-accent' : 'ft-card-bg ft-sub border ft-border'
           }`}
         >
           {o}
@@ -218,14 +218,14 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-sm" onClick={onClose}>
+    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="bg-slate-50 w-full max-w-md h-[92vh] sm:h-auto sm:max-h-[92vh] rounded-t-[2.5rem] sm:rounded-[2.5rem] shadow-2xl p-6 space-y-5 overflow-y-auto"
+        className="ft-sheet ft-bg w-full max-w-md h-[92vh] sm:h-auto sm:max-h-[92vh] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl p-6 space-y-5 overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-center px-1">
-          <h2 className="text-xl font-black text-slate-800">問卷產生課表</h2>
-          <button onClick={onClose} aria-label="關閉" className="w-8 h-8 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center">
+          <h2 className="text-xl font-extrabold ft-text">問卷產生課表</h2>
+          <button onClick={onClose} aria-label="關閉" className="w-8 h-8 rounded-full ft-muted-bg ft-sub flex items-center justify-center">
             ✕
           </button>
         </div>
@@ -254,10 +254,10 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 key={d}
                 aria-pressed={weekdays.includes(d)}
                 onClick={() => toggleWeekday(d)}
-                className={`flex-1 py-2 rounded-xl text-xs font-black transition-all ${
+                className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition-all ${
                   weekdays.includes(d)
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-white text-slate-500 border border-slate-200'
+                    ? 'ft-accent'
+                    : 'ft-card-bg ft-sub border ft-border'
                 }`}
               >
                 {label}
@@ -265,7 +265,7 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             ))}
           </div>
           {!canGenerate && (
-            <p className="text-[10px] font-black text-rose-500">勾選數量須等於每週天數</p>
+            <p className="text-[11px] font-extrabold text-rose-500">勾選數量須等於每週天數</p>
           )}
         </Section>
 
@@ -311,22 +311,22 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               { label: '年齡', key: 'age' },
             ] as const).map((item) => (
               <label key={item.key} className="space-y-1">
-                <span className="text-[10px] font-black text-slate-400">{item.label}</span>
+                <span className="text-[11px] font-extrabold ft-sub">{item.label}</span>
                 <input
                   type="number"
                   inputMode="decimal"
                   value={form[item.key] || ''}
                   onChange={(e) => update({ [item.key]: Number(e.target.value) })}
-                  className="w-full bg-white border-2 border-slate-100 p-2 rounded-xl text-sm font-black text-slate-700 text-center focus:outline-none focus:border-indigo-500"
+                  className="w-full ft-card-bg border-2 ft-border p-2 rounded-xl text-sm font-extrabold ft-text text-center focus:outline-none focus:ft-border-accent"
                 />
               </label>
             ))}
             <label className="space-y-1">
-              <span className="text-[10px] font-black text-slate-400">性別</span>
+              <span className="text-[11px] font-extrabold ft-sub">性別</span>
               <select
                 value={form.sex}
                 onChange={(e) => update({ sex: e.target.value as UserProfile['sex'] })}
-                className="w-full bg-white border-2 border-slate-100 p-2 rounded-xl text-sm font-black text-slate-700 text-center focus:outline-none focus:border-indigo-500"
+                className="w-full ft-card-bg border-2 ft-border p-2 rounded-xl text-sm font-extrabold ft-text text-center focus:outline-none focus:ft-border-accent"
               >
                 <option value="male">男</option>
                 <option value="female">女</option>
@@ -339,7 +339,7 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <button
           disabled={!canGenerate}
           onClick={handleGenerate}
-          className="w-full p-3 bg-indigo-600 text-white rounded-2xl text-sm font-black disabled:opacity-40"
+          className="w-full p-3 ft-accent rounded-2xl text-sm font-extrabold disabled:opacity-40"
         >
           產生課表預覽
         </button>
@@ -380,7 +380,7 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             </div>
             <div
               role="status"
-              className="ft-gen-toast pointer-events-none fixed left-1/2 bottom-28 z-[131] -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/92 px-5 py-3 text-sm font-black text-white shadow-2xl"
+              className="ft-gen-toast pointer-events-none fixed left-1/2 bottom-28 z-[131] -translate-x-1/2 whitespace-nowrap ft-hero rounded-full px-5 py-3 text-sm font-extrabold shadow-2xl"
             >
               🎉 課表已產生了，請往下滑瀏覽 ↓
             </div>
@@ -390,13 +390,13 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         {preview && (
           <div ref={previewRef} className="space-y-3 scroll-mt-4">
             {preview.templates.map((t, i) => (
-              <div key={t.slug} className="bg-white p-4 rounded-3xl border border-slate-100 space-y-2">
-                <p className="text-sm font-black text-slate-800">
+              <div key={t.slug} className="ft-card-bg p-4 rounded-3xl border ft-border space-y-2">
+                <p className="text-sm font-extrabold ft-text">
                   週{WEEKDAY_LABELS[preview.trainingDays[i].weekday]}｜{t.titleZh}
                   {preview.trainingDays[i].optional && (
-                    <span className="text-[10px] text-slate-400">（選修）</span>
+                    <span className="text-[11px] ft-sub">（選修）</span>
                   )}
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[11px] ft-sub">
                     {' '}共 {t.exercises
                       .filter((e) => e.sets[0]?.targetDurationSec == null)
                       .reduce((n, e) => n + e.sets.length, 0)} 組
@@ -406,9 +406,9 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 </p>
                 <ul className="space-y-1">
                   {t.exercises.map((e) => (
-                    <li key={e.sortOrder} className="text-xs text-slate-600 flex justify-between">
+                    <li key={e.sortOrder} className="text-xs ft-sub flex justify-between">
                       <span>{e.nameZh}</span>
-                      <span className="font-black text-slate-400">
+                      <span className="font-extrabold ft-sub">
                         {e.sets[0]?.targetDurationSec
                           ? `${Math.round(e.sets[0].targetDurationSec / 60)} 分鐘`
                           : `${e.sets.length} 組 × ${e.sets[0]?.targetReps} 下`}
@@ -423,19 +423,19 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 {n}
               </p>
             ))}
-            <p className="text-[10px] text-slate-400">
+            <p className="text-[11px] ft-sub">
               起始重量不預填：第一週以 RPE 7 找重量，之後依紀錄自動預填＋雙重漸進。
             </p>
             <button
               disabled={applying}
               onClick={() => void handleApply()}
-              className="w-full p-3 bg-emerald-600 text-white rounded-2xl text-sm font-black disabled:opacity-50"
+              className="w-full p-3 ft-hero rounded-2xl text-sm font-extrabold disabled:opacity-50"
             >
               {applying ? '套用中…' : '套用課表'}
             </button>
           </div>
         )}
-        {msg && <p className="text-[11px] font-black text-emerald-600">{msg}</p>}
+        {msg && <p className="text-[11px] font-extrabold ft-success-text">{msg}</p>}
       </div>
     </div>
   );

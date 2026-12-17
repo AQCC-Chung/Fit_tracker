@@ -101,7 +101,14 @@ function findTemplate(list: Template[], slug: string): Template {
   return list.find((t) => t.slug === slug) ?? list[0] ?? SEED_TEMPLATES[0];
 }
 
-const GuidedWorkout: React.FC = () => {
+const TAB_ICONS: Record<string, React.ReactNode> = {
+  today: (<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>),
+  history: (<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>),
+  progress: (<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" /></svg>),
+  settings: (<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" /></svg>),
+};
+
+const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSettings }) => {
   const [tab, setTab] = useState<Tab>('today');
   // 問卷產生課表（本機）優先；未套用者維持內建範例，行為不變
   const [templates, setTemplates] = useState<Template[]>(
@@ -127,6 +134,7 @@ const GuidedWorkout: React.FC = () => {
   const [sparkleBurst, setSparkleBurst] = useState<number | null>(null);
   const [clapBurst, setClapBurst] = useState<number | null>(null);
   const [toast, setToast] = useState<{ id: number; title: string; body: string } | null>(null);
+  const [confirmFinish, setConfirmFinish] = useState(false);
   const restTimer = useRef<number | null>(null);
   const sparkleTimer = useRef<number | null>(null);
   const clapTimer = useRef<number | null>(null);
@@ -527,7 +535,12 @@ const GuidedWorkout: React.FC = () => {
 
   const finishSession = () => {
     if (!active) return;
-    if (!window.confirm(`完成訓練？共 ${active.sets.length} 組。`)) return;
+    setConfirmFinish(true);
+  };
+
+  const confirmFinishSession = () => {
+    if (!active) return;
+    setConfirmFinish(false);
     completeSession(
       { ...active, status: 'completed', endedAt: new Date().toISOString() },
       true,
@@ -696,12 +709,12 @@ const GuidedWorkout: React.FC = () => {
   const numField = (
     label: string, value: string, onChange: (v: string) => void, step = '0.5',
   ) => (
-    <label className="flex flex-col gap-1 text-xs font-bold text-slate-500">
+    <label className="flex flex-col gap-1 text-xs font-bold ft-sub">
       {label}
       <input
         type="number" inputMode="decimal" step={step} value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded-xl border border-slate-300 px-3 py-3 text-lg font-black text-slate-800"
+        className="rounded-xl border ft-border px-3 py-3 text-lg font-extrabold ft-text"
       />
     </label>
   );
@@ -742,87 +755,104 @@ const GuidedWorkout: React.FC = () => {
       ))}
       {toast && (
         <button key={toast.id} onClick={() => setToast(null)}
-          className="ft-toast fixed left-1/2 top-36 z-[80] w-[min(92vw,26rem)] -translate-x-1/2 rounded-2xl bg-slate-900/95 px-5 py-4 text-left shadow-2xl">
-          <p className="font-black text-emerald-300">{toast.title}</p>
-          <p className="mt-1 text-sm font-bold text-white">{toast.body}</p>
+          className="ft-toast ft-hero fixed left-1/2 top-[calc(16px+env(safe-area-inset-top))] z-[80] w-[min(92vw,26rem)] -translate-x-1/2 rounded-3xl px-5 py-4 text-left shadow-2xl">
+          <p className="font-extrabold ft-success-text">{toast.title}</p>
+          <p className="mt-1 text-sm font-bold opacity-80">{toast.body}</p>
         </button>
       )}
       {/* 同步與登入狀態 */}
-      <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 text-sm">
+      <div className="rounded-2xl ft-card-bg p-4 shadow-sm border ft-border text-sm">
         {!isSupabaseConfigured() ? (
           <p className="font-bold text-amber-600">
             本機模式：尚未設定 Supabase（VITE_SUPABASE_URL／VITE_SUPABASE_ANON_KEY），
             紀錄保存在此裝置，設定後自動補同步。待同步 {queueCount} 筆。
           </p>
         ) : userEmail ? (
-          <p className="font-bold text-slate-600">
+          <p className="font-bold ft-sub">
             已登入 {userEmail}｜待同步 {queueCount} 筆
-            <button className="ml-3 text-indigo-600 underline" onClick={() => void tryFlush()}>立即同步</button>
+            <button className="ml-3 ft-accent-text underline" onClick={() => void tryFlush()}>立即同步</button>
           </p>
         ) : (
           <div className="space-y-2">
-            <p className="font-bold text-slate-600">登入後同步至 Supabase（未登入仍可本機記錄）</p>
+            <p className="font-bold ft-sub">登入後同步至 Supabase（未登入仍可本機記錄）</p>
             <div className="flex gap-2 flex-wrap">
               <input type="email" placeholder="Email" value={authForm.email}
                 onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
-                className="rounded-xl border border-slate-300 px-3 py-2" />
+                className="rounded-xl border ft-border px-3 py-2" />
               <input type="password" placeholder="密碼" value={authForm.password}
                 onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
-                className="rounded-xl border border-slate-300 px-3 py-2" />
-              <button onClick={signIn} className="rounded-xl bg-indigo-600 px-4 py-2 font-black text-white">登入</button>
-              <button onClick={signUp} className="rounded-xl bg-slate-200 px-4 py-2 font-black text-slate-700">註冊</button>
+                className="rounded-xl border ft-border px-3 py-2" />
+              <button onClick={signIn} className="rounded-xl ft-accent px-4 py-2 font-extrabold">登入</button>
+              <button onClick={signUp} className="rounded-xl ft-muted-bg px-4 py-2 font-extrabold ft-text">註冊</button>
             </div>
-            {authMsg && <p className="text-xs font-bold text-slate-500">{authMsg}</p>}
+            {authMsg && <p className="text-xs font-bold ft-sub">{authMsg}</p>}
           </div>
         )}
       </div>
 
-      <nav className="flex p-1.5 bg-slate-200/50 rounded-2xl">
-        {([['today', '今日／排程'], ['history', '歷史'], ['progress', '趨勢／PR']] as [Tab, string][]).map(([key, label]) => (
-          <button key={key} onClick={() => setTab(key)}
-            className={`flex-1 py-3 text-xs font-black rounded-xl ${tab === key ? 'bg-white text-indigo-600 shadow' : 'text-slate-500'}`}>
+      <nav aria-label="主導航" className="ft-glass ft-tabbar fixed left-4 right-4 z-40 mx-auto flex max-w-md rounded-full p-1.5">
+        {([['today', '今日'], ['history', '歷史'], ['progress', '趨勢']] as [Tab, string][]).map(([key, label]) => (
+          <button key={key} onClick={() => setTab(key)} aria-pressed={tab === key}
+            className={`flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-[10px] font-bold ${tab === key ? 'ft-accent' : 'ft-sub'}`}>
+            {TAB_ICONS[key]}
             {label}
           </button>
         ))}
+        <button onClick={onOpenSettings} aria-label="設定"
+          className="ft-sub flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-[10px] font-bold">
+          {TAB_ICONS.settings}
+          設定
+        </button>
       </nav>
+
+      {confirmFinish && active && (
+        <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40 backdrop-blur-sm" onClick={() => setConfirmFinish(false)}>
+          <div className="ft-sheet ft-bg w-full max-w-md rounded-t-[2rem] p-6 pb-[calc(24px+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+            <h2 className="ft-text text-lg font-extrabold">完成訓練？</h2>
+            <p className="ft-sub mt-1 text-sm">共 {active.sets.length} 組，完成後將同步並彙總到健康紀錄。</p>
+            <button onClick={confirmFinishSession} className="ft-accent mt-5 w-full rounded-full py-3.5 font-extrabold">完成訓練</button>
+            <button onClick={() => setConfirmFinish(false)} className="ft-muted-bg ft-text mt-2 w-full rounded-full py-3.5 font-bold">繼續訓練</button>
+          </div>
+        </div>
+      )}
 
       {tab === 'today' && !active && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             {templates.map((t) => (
               <button key={t.slug} onClick={() => startSession(t.slug, null)}
-                className="rounded-2xl bg-white border border-slate-200 p-4 text-left shadow-sm">
-                <p className="font-black text-slate-800">{t.titleZh}</p>
-                <p className="text-xs font-bold text-slate-400">{t.title}｜{t.exercises.length} 動作</p>
+                className="rounded-2xl ft-card-bg border ft-border p-4 text-left shadow-sm">
+                <p className="font-extrabold ft-text">{t.titleZh}</p>
+                <p className="text-xs font-bold ft-sub">{t.title}｜{t.exercises.length} 動作</p>
               </button>
             ))}
           </div>
           <div className="flex items-center justify-between">
-            <h3 className="font-black text-slate-700">未來排程（依訓練日自動產生）</h3>
+            <h3 className="font-extrabold ft-text">未來排程（依訓練日自動產生）</h3>
             <button onClick={() => setScheduleEditorOpen(true)}
-              className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-black text-slate-600">
+              className="rounded-xl ft-muted-bg px-3 py-2 text-xs font-extrabold ft-sub">
               編輯排程
             </button>
           </div>
           {scheduleMsg && (
-            <p className="text-xs font-black text-emerald-600">{scheduleMsg}</p>
+            <p className="text-xs font-extrabold ft-success-text">{scheduleMsg}</p>
           )}
           {upcoming.map((s) => (
-            <div key={s.id} className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2">
+            <div key={s.id} className="rounded-2xl ft-card-bg border ft-border p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-black text-slate-800">
+                  <p className="font-extrabold ft-text">
                     {s.scheduledFor.slice(0, 10)} {s.scheduledFor.slice(11, 16)}{' '}
                     {findTemplate(templates, s.templateSlug).titleZh}
                     {s.optional && <span className="ml-2 text-xs text-amber-600">選修</span>}
                   </p>
-                  <p className="text-xs font-bold text-slate-400">
+                  <p className="text-xs font-bold ft-sub">
                     {s.status === 'completed' ? '已完成' : s.status === 'skipped' ? '已跳過' : '待練'}
                   </p>
                 </div>
                 {s.status === 'planned' && (
                   <button onClick={() => startSession(s.templateSlug, s.id)}
-                    className="rounded-xl bg-indigo-600 px-4 py-2 font-black text-white">開始</button>
+                    className="rounded-xl ft-accent px-4 py-2 font-extrabold">開始</button>
                 )}
               </div>
               {s.status === 'planned' && (
@@ -832,18 +862,18 @@ const GuidedWorkout: React.FC = () => {
                       setMovingId(movingId === s.id ? null : s.id);
                       setMoveValue(s.scheduledFor.slice(0, 16));
                     }}
-                    className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
+                    className="rounded-lg ft-muted-bg px-3 py-1.5 text-xs font-extrabold ft-sub">
                     移動
                   </button>
                   <button onClick={() => void handleSkipSchedule(s)}
-                    className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
+                    className="rounded-lg ft-muted-bg px-3 py-1.5 text-xs font-extrabold ft-sub">
                     跳過這次
                   </button>
                 </div>
               )}
               {s.status === 'skipped' && (
                 <button onClick={() => void handleRestoreSchedule(s)}
-                  className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
+                  className="rounded-lg ft-muted-bg px-3 py-1.5 text-xs font-extrabold ft-sub">
                   恢復這次
                 </button>
               )}
@@ -854,17 +884,17 @@ const GuidedWorkout: React.FC = () => {
                     value={moveValue}
                     onChange={(e) => setMoveValue(e.target.value)}
                     aria-label="移動到日期時間"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700"
+                    className="rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text"
                   />
                   <button onClick={() => void handleMoveSchedule(s)}
-                    className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-black text-white">
+                    className="rounded-xl ft-accent px-3 py-2 text-xs font-extrabold">
                     確認移動
                   </button>
                   <button onClick={() => setMovingId(null)}
-                    className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-black text-slate-600">
+                    className="rounded-xl ft-muted-bg px-3 py-2 text-xs font-extrabold ft-sub">
                     取消
                   </button>
-                  <p className="w-full text-[10px] font-bold text-slate-400">
+                  <p className="w-full text-[11px] font-bold ft-sub">
                     只移動這一次，不影響其他週的排程。
                   </p>
                 </div>
@@ -876,32 +906,32 @@ const GuidedWorkout: React.FC = () => {
 
       {tab === 'today' && active && curExercise && (
         <div className="space-y-3">
-          <div className="rounded-2xl bg-slate-900 text-white p-4">
-            <p className="text-xs font-bold text-slate-400">{active.title}｜已完成 {active.sets.length} 組</p>
-            <h3 className="text-xl font-black">{curExercise.nameZh}</h3>
-            <p className="text-xs text-slate-300">{curExercise.notesZh}</p>
+          <div className="ft-hero rounded-3xl p-5">
+            <p className="ft-hero-sub text-xs font-bold">{active.title}｜已完成 {active.sets.length} 組</p>
+            <h3 className="text-2xl font-extrabold tracking-tight">{curExercise.nameZh}</h3>
+            <p className="text-xs ft-sub">{curExercise.notesZh}</p>
             {curExercise.supersetGroup && (
-              <p className="text-xs font-black text-amber-300">超級組 {curExercise.supersetGroup}：與相鄰動作無縫銜接</p>
+              <p className="text-xs font-extrabold text-amber-300">超級組 {curExercise.supersetGroup}：與相鄰動作無縫銜接</p>
             )}
           </div>
 
           {restLeft !== null && (
-            <div className="rounded-2xl bg-indigo-600 text-white p-4 flex items-center justify-between">
-              <p className="font-black text-lg">休息 {restLeft} 秒</p>
-              <div className="flex gap-2">
-                <button className="rounded-lg bg-white/20 px-3 py-1 font-black"
-                  onClick={() => extendRest(30)}>+30 秒</button>
-                <button className="rounded-lg bg-white px-3 py-1 font-black text-indigo-700"
-                  onClick={clearRest}>跳過</button>
-              </div>
+            <div className="ft-glass ft-accessory fixed left-4 right-4 z-40 mx-auto flex max-w-md items-center gap-3 rounded-full px-5 py-3">
+              <span className="ft-sub text-sm font-bold">休息</span>
+              <span className="text-lg font-extrabold">{restLeft} 秒</span>
+              <span className="flex-1" />
+              <button className="ft-muted-bg rounded-full px-3 py-1.5 text-xs font-bold"
+                onClick={() => extendRest(30)}>+30 秒</button>
+              <button className="ft-accent rounded-full px-3 py-1.5 text-xs font-extrabold"
+                onClick={clearRest}>跳過</button>
             </div>
           )}
 
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
-            <p className="font-black text-slate-700">
+          <div className="rounded-2xl ft-card-bg border ft-border p-4 space-y-3">
+            <p className="font-extrabold ft-text">
               第 {active.cursorSet + 1}／{curExercise.sets.length} 組
-              {curPlanned?.targetReps != null && <span className="text-slate-400">｜目標 {curPlanned.targetReps} 下</span>}
-              {lastSet && <span className="text-slate-400">｜上次 {effectiveWeightKg(lastSet)}kg×{lastSet.reps ?? '-'}</span>}
+              {curPlanned?.targetReps != null && <span className="ft-sub">｜目標 {curPlanned.targetReps} 下</span>}
+              {lastSet && <span className="ft-sub">｜上次 {effectiveWeightKg(lastSet)}kg×{lastSet.reps ?? '-'}</span>}
             </p>
             <div className="grid grid-cols-3 gap-2">
               {curPlanned?.targetWeightLeftKg != null ? (
@@ -929,24 +959,24 @@ const GuidedWorkout: React.FC = () => {
               </p>
             )}
             {weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight' && (
-              <p className="text-xs font-bold text-slate-400">
+              <p className="text-xs font-bold ft-sub">
                 自體重動作：填額外負重，純自體重填 0；實際負荷＝體重 {loadBodyWeightKg()}kg＋額外負重。
               </p>
             )}
             <div className="flex gap-2 items-center flex-wrap">
               {(Object.keys(SET_TYPE_LABEL) as SetType[]).map((t) => (
                 <button key={t} onClick={() => setInput({ ...input, setType: t })}
-                  className={`rounded-full px-3 py-1 text-xs font-black ${input.setType === t ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                  className={`rounded-full px-3 py-1 text-xs font-extrabold ${input.setType === t ? 'ft-accent' : 'ft-muted-bg ft-sub'}`}>
                   {SET_TYPE_LABEL[t]}
                 </button>
               ))}
               <input placeholder="備註（選填）" value={input.notes}
                 onChange={(e) => setInput({ ...input, notes: e.target.value })}
-                className="flex-1 min-w-32 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                className="flex-1 min-w-32 rounded-xl border ft-border px-3 py-2 text-sm" />
             </div>
             <div className="relative">
               <button onClick={completeSet}
-                className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white text-lg active:scale-[0.99] transition-transform">
+                className="w-full rounded-2xl ft-accent py-4 font-extrabold text-lg active:scale-[0.99] transition-transform">
                 完成這組
               </button>
               {sparkleBurst !== null && SPARKLES.map((sp, i) => (
@@ -962,9 +992,9 @@ const GuidedWorkout: React.FC = () => {
               ))}
             </div>
             <div className="flex gap-2">
-              <button onClick={addSet} className="flex-1 rounded-xl bg-slate-100 py-2 font-black text-slate-600">加一組</button>
-              <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl bg-slate-100 py-2 font-black text-slate-600">換動作</button>
-              <button onClick={finishSession} className="flex-1 rounded-xl bg-emerald-600 py-2 font-black text-white">完成訓練</button>
+              <button onClick={addSet} className="flex-1 rounded-xl ft-muted-bg py-2 font-extrabold ft-sub">加一組</button>
+              <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl ft-muted-bg py-2 font-extrabold ft-sub">換動作</button>
+              <button onClick={finishSession} className="flex-1 rounded-xl ft-hero py-2 font-extrabold">完成訓練</button>
             </div>
             {swapOpen && (() => {
               const current = LIBRARY.find((e) => e.slug === curExercise.exerciseSlug);
@@ -981,7 +1011,7 @@ const GuidedWorkout: React.FC = () => {
                   : LIBRARY.filter((e) => e.muscle === swapTab && e.slug !== curExercise.exerciseSlug);
               return (
                 <div className="space-y-2">
-                  <p className="text-xs font-black text-slate-500">
+                  <p className="text-xs font-extrabold ft-sub">
                     目前：{curExercise.nameZh}
                     {current ? `（${current.muscle}｜${current.pattern}）` : ''}
                     ，推薦為相似肌群動作
@@ -990,16 +1020,16 @@ const GuidedWorkout: React.FC = () => {
                     value={swapQuery}
                     onChange={(e) => setSwapQuery(e.target.value)}
                     placeholder="搜尋動作／肌群／器材"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700"
+                    className="w-full rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text"
                   />
                   <div className="flex gap-1 overflow-x-auto pb-1">
                     {(['推薦', ...MUSCLE_GROUPS] as const).map((tab) => (
                       <button key={tab}
                         onClick={() => { setSwapTab(tab); setSwapQuery(''); }}
-                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-black ${
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-extrabold ${
                           swapTab === tab && !query
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-slate-100 text-slate-600'
+                            ? 'ft-accent'
+                            : 'ft-muted-bg ft-sub'
                         }`}>
                         {tab}
                       </button>
@@ -1007,13 +1037,13 @@ const GuidedWorkout: React.FC = () => {
                   </div>
                   <div className="max-h-72 overflow-y-auto space-y-1">
                     {list.length === 0 && (
-                      <p className="text-sm font-bold text-slate-400 px-1 py-2">沒有符合的動作</p>
+                      <p className="text-sm font-bold ft-sub px-1 py-2">沒有符合的動作</p>
                     )}
                     {list.map((e) => (
                       <button key={e.slug} onClick={() => swapExercise(e)}
-                        className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-left">
-                        <span className="text-sm font-bold text-slate-700">{e.nameZh}</span>
-                        <span className="text-[10px] font-black text-slate-400">
+                        className="flex w-full items-center justify-between rounded-lg ft-bg px-3 py-2 text-left">
+                        <span className="text-sm font-bold ft-text">{e.nameZh}</span>
+                        <span className="text-[11px] font-extrabold ft-sub">
                           {e.muscle}｜{e.pattern}｜{e.equipment}
                         </span>
                       </button>
@@ -1024,8 +1054,8 @@ const GuidedWorkout: React.FC = () => {
             })()}
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-1">
-            <p className="text-xs font-black text-slate-400">{curExercise.nameZh} 各組（打勾後自動套入後續空格）</p>
+          <div className="rounded-2xl ft-card-bg border ft-border p-3 space-y-1">
+            <p className="text-xs font-extrabold ft-sub">{curExercise.nameZh} 各組（打勾後自動套入後續空格）</p>
             {curExercise.sets.map((s, j) => {
               const rec = active.sets.find(
                 (r) => r.exerciseSlug === curExercise.exerciseSlug && r.setIndex === j);
@@ -1033,11 +1063,11 @@ const GuidedWorkout: React.FC = () => {
                 ? `${s.targetWeightLeftKg}+${s.targetWeightRightKg ?? s.targetWeightLeftKg}`
                 : (s.targetWeightKg ?? '-');
               return (
-                <div key={j} className={`flex justify-between rounded-lg px-3 py-1.5 text-sm font-bold ${j === active.cursorSet && !rec ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-50 text-slate-600'}`}>
+                <div key={j} className={`flex justify-between rounded-lg px-3 py-1.5 text-sm font-bold ${j === active.cursorSet && !rec ? 'ft-accent-soft ft-accent-text' : 'ft-bg ft-sub'}`}>
                   <span>第 {j + 1} 組</span>
                   {rec
                     ? <span>✓ {effectiveWeightKg(rec)}kg × {rec.reps ?? '-'}</span>
-                    : <span className="text-slate-400">{plannedKg}kg × {s.targetReps ?? '-'}</span>}
+                    : <span className="ft-sub">{plannedKg}kg × {s.targetReps ?? '-'}</span>}
                 </div>
               );
             })}
@@ -1048,7 +1078,7 @@ const GuidedWorkout: React.FC = () => {
               const done = active.sets.filter((s) => s.exerciseSlug === e.exerciseSlug).length;
               return (
                 <button key={`${e.exerciseSlug}-${i}`} onClick={() => jumpTo(i)}
-                  className={`flex w-full justify-between rounded-xl px-3 py-2 text-sm font-bold ${i === active.cursorExercise ? 'bg-indigo-100 text-indigo-700' : 'bg-white text-slate-600 border border-slate-200'}`}>
+                  className={`flex w-full justify-between rounded-xl px-3 py-2 text-sm font-bold ${i === active.cursorExercise ? 'ft-accent-soft ft-accent-text' : 'ft-card-bg ft-sub border ft-border'}`}>
                   <span>{i + 1}. {e.nameZh}{e.supersetGroup ? `（超級組 ${e.supersetGroup}）` : ''}</span>
                   <span>{done}／{e.sets.length} 組</span>
                 </button>
@@ -1060,19 +1090,19 @@ const GuidedWorkout: React.FC = () => {
 
       {tab === 'history' && (
         <div className="space-y-2">
-          {completed.length === 0 && <p className="font-bold text-slate-400">尚無完成紀錄</p>}
+          {completed.length === 0 && <p className="font-bold ft-sub">尚無完成紀錄</p>}
           {completed.map((s) => (
-            <div key={s.id} className="rounded-2xl bg-white border border-slate-200 p-4">
+            <div key={s.id} className="rounded-2xl ft-card-bg border ft-border p-4">
               <button className="w-full text-left" onClick={() => setHistoryOpenId(historyOpenId === s.id ? null : s.id)}>
-                <p className="font-black text-slate-800">
+                <p className="font-extrabold ft-text">
                   {s.startedAt.slice(0, 10)} {s.titleZh}
-                  <span className="ml-2 text-xs text-slate-400">
+                  <span className="ml-2 text-xs ft-sub">
                     {s.sets.length} 組｜{sessionDurationMin(s)} 分鐘｜{s.syncedAt ? '已同步' : '待同步'}
                   </span>
                 </p>
               </button>
               {historyOpenId === s.id && (
-                <ul className="mt-2 space-y-1 text-sm font-bold text-slate-600">
+                <ul className="mt-2 space-y-1 text-sm font-bold ft-sub">
                   {s.sets.map((r) => (
                     <li key={r.id}>
                       {r.exerciseNameZh} 第{r.setIndex + 1}組：
@@ -1090,10 +1120,10 @@ const GuidedWorkout: React.FC = () => {
 
       {tab === 'progress' && (
         <div className="space-y-4">
-          <div className="rounded-2xl bg-white border border-slate-200 p-4">
-            <h3 className="font-black text-slate-700 mb-2">每動作趨勢</h3>
+          <div className="rounded-2xl ft-card-bg border ft-border p-4">
+            <h3 className="font-extrabold ft-text mb-2">每動作趨勢</h3>
             {trendExercises.length === 0 ? (
-              <p className="font-bold text-slate-400">尚無訓練紀錄，完成訓練後這裡會出現趨勢</p>
+              <p className="font-bold ft-sub">尚無訓練紀錄，完成訓練後這裡會出現趨勢</p>
             ) : (
               <>
                 <div className="flex gap-1 overflow-x-auto pb-1 mb-2">
@@ -1101,10 +1131,10 @@ const GuidedWorkout: React.FC = () => {
                     <button key={m}
                       onClick={() => setTrendMuscle(m)}
                       aria-pressed={activeTrendMuscle === m}
-                      className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-black ${
+                      className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${
                         activeTrendMuscle === m
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'ft-accent'
+                          : 'ft-muted-bg ft-sub'
                       }`}>
                       {m}
                     </button>
@@ -1115,10 +1145,10 @@ const GuidedWorkout: React.FC = () => {
                     <button key={e.slug}
                       onClick={() => setTrendSlug(e.slug)}
                       aria-pressed={effectiveTrendSlug === e.slug}
-                      className={`rounded-full px-3 py-1.5 text-xs font-black ${
+                      className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${
                         effectiveTrendSlug === e.slug
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'ft-accent'
+                          : 'ft-muted-bg ft-sub'
                       }`}>
                       {e.nameZh}
                     </button>
@@ -1141,13 +1171,13 @@ const GuidedWorkout: React.FC = () => {
                         name="最大重量（左軸）" stroke="#4f46e5" strokeWidth={2} />
                     </ComposedChart>
                   </ResponsiveContainer>
-                ) : <p className="font-bold text-slate-400">此動作尚無紀錄</p>}
+                ) : <p className="font-bold ft-sub">此動作尚無紀錄</p>}
               </>
             )}
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 p-4">
-            <h3 className="font-black text-slate-700 mb-2">每週訓練量</h3>
+          <div className="rounded-2xl ft-card-bg border ft-border p-4">
+            <h3 className="font-extrabold ft-text mb-2">每週訓練量</h3>
             {weekly.length ? (
               <ResponsiveContainer width="100%" height={200}>
                 <BarChart data={weekly}>
@@ -1159,23 +1189,23 @@ const GuidedWorkout: React.FC = () => {
                   <Bar dataKey="volumeKg" name="噸位 kg" fill="#10b981" />
                 </BarChart>
               </ResponsiveContainer>
-            ) : <p className="font-bold text-slate-400">尚無資料</p>}
+            ) : <p className="font-bold ft-sub">尚無資料</p>}
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 p-4">
-            <h3 className="font-black text-slate-700 mb-2">PR 牆</h3>
-            {prs.length === 0 && <p className="font-bold text-slate-400">尚無 PR</p>}
+          <div className="rounded-2xl ft-card-bg border ft-border p-4">
+            <h3 className="font-extrabold ft-text mb-2">PR 牆</h3>
+            {prs.length === 0 && <p className="font-bold ft-sub">尚無 PR</p>}
             <div className="grid grid-cols-2 gap-2">
               {prs.map((pr) => (
-                <div key={pr.exerciseSlug} className="rounded-xl bg-slate-50 p-3">
-                  <p className="font-black text-slate-800 text-sm">{pr.nameZh}</p>
-                  <p className="text-xs font-bold text-slate-500 whitespace-nowrap">
+                <div key={pr.exerciseSlug} className="rounded-xl ft-bg p-3">
+                  <p className="font-extrabold ft-text text-sm">{pr.nameZh}</p>
+                  <p className="text-xs font-bold ft-sub whitespace-nowrap">
                     最大 {pr.maxWeightKg}kg
                   </p>
-                  <p className="text-xs font-bold text-slate-500 whitespace-nowrap">
+                  <p className="text-xs font-bold ft-sub whitespace-nowrap">
                     推估 1RM {pr.best1RM.toFixed(1)}kg
                   </p>
-                  <p className="text-xs font-bold text-slate-400">{pr.date}</p>
+                  <p className="text-xs font-bold ft-sub">{pr.date}</p>
                 </div>
               ))}
             </div>

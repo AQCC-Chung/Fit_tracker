@@ -1,6 +1,57 @@
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang TC',
-    'Microsoft JhengHei', sans-serif;
-  background: #f8fafc;
+/* FitTracker Volt 設計系統：石墨黑 × 酸性綠 × 骨白，淺/深色自動切換 */
+:root{
+  --bg:#F4F4EE; --card:#FFFFFF; --text:#141414; --sub:#7C7C70;
+  --line:rgba(20,20,20,.12); --accent:#C8F542; --accent-text:#141414;
+  --accent-strong:#557000; --hero:#141414; --hero-text:#F4F4EE; --hero-sub:#A8A89A;
+  --glass:rgba(255,255,255,.72); --muted-bg:rgba(20,20,20,.06);
+  --accent-soft:rgba(200,245,66,.35); --success:#3E7C00;
 }
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0E0E0C; --card:#1C1C18; --text:#F2F2E8; --sub:#9A9A8C;
+    --line:rgba(255,255,255,.14); --accent:#D7FF3E; --accent-text:#141414;
+    --accent-strong:#D7FF3E; --hero:#D7FF3E; --hero-text:#141414; --hero-sub:#4A5518;
+    --glass:rgba(28,28,24,.68); --muted-bg:rgba(255,255,255,.08);
+    --accent-soft:rgba(215,255,62,.18); --success:#A8E063;
+  }
+}
+body{
+  margin:0;
+  font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang TC','Microsoft JhengHei',sans-serif;
+  background:var(--bg); color:var(--text);
+  font-variant-numeric:tabular-nums;
+  -webkit-tap-highlight-color:transparent;
+}
+.ft-bg{background:var(--bg)}
+.ft-card-bg{background:var(--card)}
+.ft-text{color:var(--text)}
+.ft-sub{color:var(--sub)}
+.ft-border{border-color:var(--line)}
+.ft-accent{background:var(--accent);color:var(--accent-text)}
+.ft-accent-text{color:var(--accent-strong)}
+.ft-accent-soft{background:var(--accent-soft)}
+.ft-border-accent{border-color:var(--accent-strong)}
+.ft-muted-bg{background:var(--muted-bg)}
+.ft-hero{background:var(--hero);color:var(--hero-text)}
+.ft-hero-sub{color:var(--hero-sub)}
+.ft-success-text{color:var(--success)}
+.ft-glass{
+  background:var(--glass);
+  backdrop-filter:blur(22px) saturate(180%);
+  -webkit-backdrop-filter:blur(22px) saturate(180%);
+  border:.5px solid var(--line);
+  box-shadow:0 8px 28px rgba(0,0,0,.16);
+}
+.ft-safe-top{padding-top:env(safe-area-inset-top)}
+.ft-tabbar{bottom:calc(14px + env(safe-area-inset-bottom))}
+.ft-accessory{bottom:calc(92px + env(safe-area-inset-bottom))}
+@keyframes ft-sheet-up{from{transform:translateY(36px);opacity:.4}to{transform:none;opacity:1}}
+.ft-sheet{animation:ft-sheet-up .34s cubic-bezier(.32,.72,.24,1)}
+.ft-sheet::before{
+  content:'';display:block;width:38px;height:5px;border-radius:99px;
+  background:var(--sub);opacity:.45;margin:0 auto 14px;
+}
+@media (prefers-reduced-motion: reduce){
+  .ft-sheet{animation:none}
+}
+input,select,textarea{color:var(--text)}
