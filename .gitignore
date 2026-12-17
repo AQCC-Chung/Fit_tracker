@@ -2,3 +2,5 @@ node_modules
 dist
 .env.local
 *.log
+# 建置時由 scripts/generate-icons.mjs 產生
+public/*.png
