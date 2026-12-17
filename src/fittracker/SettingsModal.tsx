@@ -408,7 +408,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
             <span className="text-lg">📥</span>
             <div className="text-left">
               <span className="text-xs font-black text-indigo-700 block">下載備份檔</span>
-              <span className="text-[10px] text-indigo-400">匯出 JSON，含引導訓練紀錄與舊資料</span>
+              <span className="text-[10px] text-indigo-400">匯出 JSON：本機訓練紀錄、排程與個人檔案</span>
             </div>
           </button>
 

@@ -5,6 +5,7 @@ import { loadSchedule, loadSessions, saveSchedule, saveSessions } from './fittra
 import { sessionElapsedSec } from './fittracker/logic';
 import { loadAutoFinishMin } from './fittracker/settings';
 import { loadBodyWeightKg, loadProfile, saveProfile } from './fittracker/profile';
+import { parseBackup } from './fittracker/backup';
 
 function todayStr(): string {
   const d = new Date();
@@ -69,18 +70,18 @@ const App: React.FC = () => {
 
   const handleImport = async (file: File) => {
     try {
-      const data = JSON.parse(await file.text()) as {
-        sessions?: never[];
-        schedule?: never[];
-        profile?: Parameters<typeof saveProfile>[0];
-        guided?: { sessions: never[]; schedule: never[] };
-      };
-      const sessions = data.sessions ?? data.guided?.sessions;
-      const schedule = data.schedule ?? data.guided?.schedule;
-      if (!sessions) throw new Error('檔案格式不正確，缺少訓練紀錄。');
-      saveSessions(sessions);
-      if (schedule) saveSchedule(schedule);
-      if (data.profile) saveProfile(data.profile);
+      const backup = parseBackup(JSON.parse(await file.text()) as unknown);
+      const exportedOn = backup.exportedAt
+        ? backup.exportedAt.slice(0, 10)
+        : '未知（舊版備份）';
+      const confirmed = window.confirm(
+        `備份資訊：匯出日期 ${exportedOn}，訓練紀錄 ${backup.sessions.length} 筆。\n` +
+          '將覆蓋本機訓練紀錄，未同步紀錄可能遺失。確定要匯入嗎？',
+      );
+      if (!confirmed) return;
+      saveSessions(backup.sessions);
+      if (backup.schedule) saveSchedule(backup.schedule);
+      if (backup.profile) saveProfile(backup.profile);
       alert('資料已成功還原！重新整理後生效。');
     } catch (e) {
       alert(`匯入失敗：${(e as Error).message}`);
