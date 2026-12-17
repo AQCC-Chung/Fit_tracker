@@ -31,6 +31,34 @@ export function trainingDaysForWeekdays(
   });
 }
 
+export interface DayAssignment {
+  templateSlug: string;
+  optional: boolean;
+}
+
+/**
+ * 依使用者逐日指定的課表對應組裝訓練日（星期由週一到週日排序）。
+ * 同一份課表可排在多天；未指定對應的星期以現有課表順序輪替補上。
+ */
+export function buildTrainingDays(
+  weekdays: number[],
+  assignments: Record<number, DayAssignment | undefined>,
+  fallback: TrainingDay[],
+): TrainingDay[] {
+  const sorted = [...new Set(weekdays)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const rotated = new Map(
+    trainingDaysForWeekdays(fallback, sorted).map((d) => [d.weekday, d]),
+  );
+  return sorted.flatMap((weekday) => {
+    const assigned = assignments[weekday];
+    if (assigned?.templateSlug) {
+      return [{ weekday, templateSlug: assigned.templateSlug, optional: assigned.optional }];
+    }
+    const suggestion = rotated.get(weekday);
+    return suggestion ? [suggestion] : [];
+  });
+}
+
 /**
  * 自動產生排程時要排除的 key：現有排程本身，加上單次移動的原日期，
  * 避免移動後原日期又被補產生一筆。

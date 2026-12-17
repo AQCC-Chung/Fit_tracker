@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateSchedule } from './logic';
 import { DEFAULT_PROFILE } from './profile';
 import {
-  moveScheduledSession, rebuildFutureSchedule, restoreScheduledSession,
+  buildTrainingDays, moveScheduledSession, rebuildFutureSchedule, restoreScheduledSession,
   scheduleExclusionKeys, skipScheduledSession, trainingDaysForWeekdays,
 } from './schedule';
 import type { ScheduledSession } from './types';
@@ -49,6 +49,42 @@ describe('trainingDaysForWeekdays（課表順序輪替）', () => {
   it('未選星期或無課表時回空陣列', () => {
     expect(trainingDaysForWeekdays(DEFAULT_PROFILE.trainingDays, [])).toEqual([]);
     expect(trainingDaysForWeekdays([], [1, 2])).toEqual([]);
+  });
+});
+
+describe('buildTrainingDays（逐日指定課表）', () => {
+  it('使用者指定哪天練哪份就照指定，不依順序輪替', () => {
+    const result = buildTrainingDays([1, 2, 5, 6], {
+      1: { templateSlug: 'chest-biceps', optional: false },
+      2: { templateSlug: 'back-triceps', optional: false },
+      5: { templateSlug: 'shoulders-arms', optional: false },
+      6: { templateSlug: 'legs-knee-safe', optional: false },
+    }, DEFAULT_PROFILE.trainingDays);
+    expect(result.map((d) => [d.weekday, d.templateSlug])).toEqual([
+      [1, 'chest-biceps'],
+      [2, 'back-triceps'],
+      [5, 'shoulders-arms'],
+      [6, 'legs-knee-safe'],
+    ]);
+  });
+
+  it('同一份課表可排多天，選修標記照指定保留', () => {
+    const result = buildTrainingDays([1, 4, 6], {
+      1: { templateSlug: 'legs-knee-safe', optional: false },
+      4: { templateSlug: 'legs-knee-safe', optional: false },
+      6: { templateSlug: 'weak-points', optional: true },
+    }, DEFAULT_PROFILE.trainingDays);
+    expect(result.map((d) => d.templateSlug)).toEqual([
+      'legs-knee-safe', 'legs-knee-safe', 'weak-points',
+    ]);
+    expect(result[2].optional).toBe(true);
+  });
+
+  it('未指定的星期以現有課表順序輪替補上', () => {
+    const result = buildTrainingDays([3], {}, DEFAULT_PROFILE.trainingDays);
+    expect(result).toEqual([
+      { weekday: 3, templateSlug: 'chest-biceps', optional: false },
+    ]);
   });
 });
 

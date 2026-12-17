@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { loadProfile, type TrainingDay } from './profile';
-import { trainingDaysForWeekdays } from './schedule';
+import { buildTrainingDays, type DayAssignment } from './schedule';
 import type { Template } from './types';
 
 /**
- * 排程編輯器：改每週訓練日（星期多選）與訓練時間。
- * 課表依現有順序輪替對應到新星期，預覽確認後儲存；
+ * 排程編輯器：改每週訓練日（星期多選）、訓練時間，
+ * 以及每一天要練哪一份課表（逐日下拉選擇，可重複、可標選修）。
  * 儲存會清未來未完成排程並重產 4 週（已完成／進行中不動），由父層執行與同步。
  */
 
@@ -26,16 +26,43 @@ const ScheduleEditorModal: React.FC<Props> = ({ templates, onClose, onSave }) =>
     () => profile.trainingDays.map((d) => d.weekday),
   );
   const [time, setTime] = useState(profile.trainingTime);
+  // 逐日課表對應：初始值為現行設定；取消星期不清除，選回時保留原對應
+  const [assignments, setAssignments] = useState<Record<number, DayAssignment>>(() =>
+    Object.fromEntries(profile.trainingDays.map((d) => [
+      d.weekday,
+      { templateSlug: d.templateSlug, optional: d.optional },
+    ])),
+  );
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const previewDays = trainingDaysForWeekdays(profile.trainingDays, weekdays);
+  const previewDays = buildTrainingDays(weekdays, assignments, profile.trainingDays);
   const titleOf = (slug: string) =>
     templates.find((t) => t.slug === slug)?.titleZh ?? slug;
   const canSave = weekdays.length >= 1 && /^\d{2}:\d{2}$/.test(time);
 
   const toggleWeekday = (d: number) => {
-    setWeekdays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
+    if (weekdays.includes(d)) {
+      setWeekdays(weekdays.filter((x) => x !== d));
+    } else {
+      setWeekdays([...weekdays, d]);
+      // 新加入的星期若無既有對應，預設給尚未排入的課表（沒有則第一份），之後可再改
+      if (!assignments[d] && templates.length) {
+        const used = new Set(
+          weekdays.map((w) => assignments[w]?.templateSlug).filter(Boolean),
+        );
+        const unused = templates.find((t) => !used.has(t.slug)) ?? templates[0];
+        setAssignments({ ...assignments, [d]: { templateSlug: unused.slug, optional: false } });
+      }
+    }
+    setMsg('');
+  };
+
+  const setAssignment = (weekday: number, patch: Partial<DayAssignment>) => {
+    const current = assignments[weekday]
+      ?? previewDays.find((d) => d.weekday === weekday)
+      ?? { templateSlug: templates[0]?.slug ?? '', optional: false };
+    setAssignments({ ...assignments, [weekday]: { ...current, ...patch } });
     setMsg('');
   };
 
@@ -96,21 +123,43 @@ const ScheduleEditorModal: React.FC<Props> = ({ templates, onClose, onSave }) =>
         </div>
 
         <div className="bg-white p-4 rounded-3xl border border-slate-100 space-y-2">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">課表對應預覽</p>
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">每一天練哪份課表</p>
           {previewDays.length === 0 && (
             <p className="text-xs font-bold text-slate-400">尚未選擇訓練日</p>
           )}
           {previewDays.map((d) => (
-            <p key={d.weekday} className="text-sm font-bold text-slate-700 flex justify-between">
-              <span>週{WEEKDAY_LABELS[d.weekday]} {time}</span>
-              <span>
-                {titleOf(d.templateSlug)}
-                {d.optional && <span className="ml-2 text-xs text-amber-600">選修</span>}
+            <div key={d.weekday} className="flex items-center gap-2">
+              <span className="text-sm font-bold text-slate-700 w-20 shrink-0">
+                週{WEEKDAY_LABELS[d.weekday]} {time}
               </span>
-            </p>
+              <select
+                aria-label={`週${WEEKDAY_LABELS[d.weekday]}課表`}
+                value={d.templateSlug}
+                onChange={(e) => setAssignment(d.weekday, { templateSlug: e.target.value })}
+                className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-sm font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
+              >
+                {!templates.some((t) => t.slug === d.templateSlug) && (
+                  <option value={d.templateSlug}>{titleOf(d.templateSlug)}</option>
+                )}
+                {templates.map((t) => (
+                  <option key={t.slug} value={t.slug}>{t.titleZh}</option>
+                ))}
+              </select>
+              <button
+                aria-pressed={d.optional}
+                onClick={() => setAssignment(d.weekday, { optional: !d.optional })}
+                className={`shrink-0 px-2 py-2 rounded-xl text-xs font-black transition-all ${
+                  d.optional
+                    ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                    : 'bg-white text-slate-400 border border-slate-200'
+                }`}
+              >
+                選修
+              </button>
+            </div>
           ))}
           <p className="text-[10px] text-slate-400">
-            課表依現有順序輪替對應；天數比課表多時從第一份重新輪替，天數較少時後段課表不排入。
+            每一天可自行選擇課表，同一份課表可排多天；標記「選修」的天不練也不算缺席。
           </p>
         </div>
 
