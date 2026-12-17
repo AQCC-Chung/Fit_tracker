@@ -21,6 +21,26 @@ npm run build
 - 自建後端步驟：在自己的 Supabase 專案依序執行 `supabase/migrations/` 的 SQL，
   Auth 設定 Site URL／Redirect URLs 為本網站網址，開啟 Email 註冊。
 
+## 分享版建置（用本前端＋自己的 Supabase）
+
+資料與帳號完全在使用者自己手上，作者不保管。摘要：
+
+1. 註冊 Supabase 免費專案（Region 選近的，資料庫密碼自設自保管）。
+2. Authentication > Users 先建立自己的登入帳號（動作 seed 寫入已存在使用者）。
+3. SQL Editor 貼上執行一鍵 SQL [`supabase/setup.sql`](supabase/setup.sql)：
+   7 張表＋RLS（user_id 隔離）＋154 個動作 seed，不含個人課表；可重複執行。
+4. Authentication > URL Configuration：Site URL 填
+   `https://aqcc-chung.github.io/Fit_tracker/`，Redirect URLs 加
+   `https://aqcc-chung.github.io/Fit_tracker/**`。建好帳號後建議關閉公開註冊。
+5. app 設定頁「後端連線」填自己的 Project URL 與 anon key
+   （或用設定連結 `#sb_url=...&sb_key=...`），重新整理後登入。
+6. 設定頁「問卷產生課表」產生自己的課表；完成一組訓練驗證同步
+   （sessions／set_records 出現紀錄、待同步歸零）。
+7. 建立每日保活排程（見下節），避免免費專案 7 天無活動被暫停。
+
+service_role key 永不進前端或聊天，本系統不需要它；
+anon key 為公開金鑰，保護靠 RLS。逐步版建置信（含檢查點）由作者另行提供。
+
 ## 部署
 
 push main → GitHub Actions → GitHub Pages（`/Fit_tracker/`）。
