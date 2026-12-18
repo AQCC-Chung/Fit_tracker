@@ -51,3 +51,18 @@ describe('nextCursorAfterSet 超級組輪替', () => {
     expect(nextCursorAfterSet(plain, [done('fly', 2)], 1, 2).finished).toBe(true);
   });
 });
+
+describe('加組後回到未完成處', () => {
+  it('跳回已完成動作加一組做完後，回到下一個動作未完成的組', () => {
+    const plain = [ex('press', 5), ex('fly', 3)];
+    const sets = [0, 1, 2, 3, 4].map((i) => done('press', i)).concat([done('fly', 0)]);
+    const next = nextCursorAfterSet(plain, sets, 0, 4);
+    expect(next).toEqual({ exercise: 1, set: 1, rest: true, finished: false });
+  });
+
+  it('全部都完成時回報 finished，不停在已完成組', () => {
+    const plain = [ex('press', 2), ex('fly', 1)];
+    const sets = [done('press', 0), done('press', 1), done('fly', 0)];
+    expect(nextCursorAfterSet(plain, sets, 0, 1).finished).toBe(true);
+  });
+});

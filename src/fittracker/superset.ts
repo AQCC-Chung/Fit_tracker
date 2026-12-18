@@ -24,15 +24,25 @@ export function nextCursorAfterSet(
 ): NextCursor {
   const done = (exIdx: number, setIdx: number) =>
     doneSets.some((s) => s.exerciseSlug === plan[exIdx].exerciseSlug && s.setIndex === setIdx);
+  // 目標位置已完成（例如跳回舊動作加一組、做完後）→ 回到全課表第一個未完成的組
+  const resolve = (next: NextCursor): NextCursor => {
+    if (next.finished || !done(next.exercise, next.set)) return next;
+    for (let i = 0; i < plan.length; i++) {
+      for (let j = 0; j < plan[i].sets.length; j++) {
+        if (!done(i, j)) return { ...next, exercise: i, set: j };
+      }
+    }
+    return resolve({ exercise: curExercise, set: plan[curExercise].sets.length, rest: false, finished: true });
+  };
   const group = plan[curExercise].supersetGroup;
   if (!group) {
     if (curSet + 1 < plan[curExercise].sets.length) {
-      return { exercise: curExercise, set: curSet + 1, rest: true, finished: false };
+      return resolve({ exercise: curExercise, set: curSet + 1, rest: true, finished: false });
     }
     if (curExercise + 1 < plan.length) {
-      return { exercise: curExercise + 1, set: 0, rest: true, finished: false };
+      return resolve({ exercise: curExercise + 1, set: 0, rest: true, finished: false });
     }
-    return { exercise: curExercise, set: plan[curExercise].sets.length, rest: false, finished: true };
+    return resolve({ exercise: curExercise, set: plan[curExercise].sets.length, rest: false, finished: true });
   }
   const members = plan
     .map((e, i) => (e.supersetGroup === group ? i : -1))
@@ -41,20 +51,20 @@ export function nextCursorAfterSet(
   const pos = members.indexOf(curExercise);
   for (const idx of [...members.slice(pos + 1), ...members.slice(0, pos)]) {
     if (curSet < plan[idx].sets.length && !done(idx, curSet)) {
-      return { exercise: idx, set: curSet, rest: false, finished: false };
+      return resolve({ exercise: idx, set: curSet, rest: false, finished: false });
     }
   }
   // 整輪完成：進下一輪第一個未完成的動作（休息）
   const nextRound = curSet + 1;
   for (const idx of members) {
     if (nextRound < plan[idx].sets.length && !done(idx, nextRound)) {
-      return { exercise: idx, set: nextRound, rest: true, finished: false };
+      return resolve({ exercise: idx, set: nextRound, rest: true, finished: false });
     }
   }
   // 超級組全部完成：進組後第一個動作
   const after = Math.max(...members) + 1;
   if (after < plan.length) {
-    return { exercise: after, set: 0, rest: true, finished: false };
+    return resolve({ exercise: after, set: 0, rest: true, finished: false });
   }
-  return { exercise: curExercise, set: plan[curExercise].sets.length, rest: false, finished: true };
+  return resolve({ exercise: curExercise, set: plan[curExercise].sets.length, rest: false, finished: true });
 }
