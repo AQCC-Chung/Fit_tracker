@@ -34,6 +34,7 @@ import {
   type LibraryExercise, type MuscleGroup,
 } from './library';
 import { loadGeneratedTemplates } from './generator';
+import { nextCursorAfterSet } from './superset';
 
 type Tab = 'today' | 'history' | 'progress';
 
@@ -433,17 +434,23 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       notes: input.notes,
       completedAt: new Date().toISOString(),
     };
-    let nextEx = active.cursorExercise;
-    let nextSet = active.cursorSet + 1;
-    const exerciseDone = nextSet >= curExercise.sets.length;
-    if (exerciseDone) { nextEx += 1; nextSet = 0; }
+    // 同動作同組重按完成＝更正該組，不重複累計（避免 5/4 組）
+    const sets = [
+      ...active.sets.filter(
+        (s) => !(s.exerciseSlug === record.exerciseSlug && s.setIndex === record.setIndex)),
+      record,
+    ];
+    const next = nextCursorAfterSet(active.plan, sets, active.cursorExercise, active.cursorSet);
+    const nextEx = next.exercise;
+    const exerciseDone = sets.filter(
+      (s) => s.exerciseSlug === curExercise.exerciseSlug).length >= curExercise.sets.length;
     const updated: WorkoutSession = {
       ...active,
       // 打勾後把本組重量與次數套入同動作後續空格
       plan: propagateSetToRemaining(active.plan, active.cursorExercise, active.cursorSet, record),
-      sets: [...active.sets, record],
-      cursorExercise: Math.min(nextEx, active.plan.length - 1),
-      cursorSet: nextEx >= active.plan.length ? curExercise.sets.length : nextSet,
+      sets,
+      cursorExercise: nextEx,
+      cursorSet: next.set,
     };
     updateActive(() => updated);
     if (loadEffectsEnabled()) {
@@ -454,7 +461,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       if (exerciseDone) {
         const doneExercises = active.cursorExercise + 1;
         const totalExercises = active.plan.length;
-        const nextExercise = active.plan[nextEx];
+        const nextExercise = next.finished ? null : active.plan[nextEx];
         setToast({
           id: Date.now(),
           title: `✓ ${curExercise.nameZh} 完成（${doneExercises}／${totalExercises}）`,
@@ -469,16 +476,20 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     queueSessionSync(updated);
     setQueueCount(loadQueue().length);
     void tryFlush();
-    if (nextEx < active.plan.length) startRest(curExercise.restSeconds);
+    // 超級組同輪內不休息，整輪完成才啟動休息計時
+    if (!next.finished && next.rest) startRest(curExercise.restSeconds);
+    else clearRest();
   };
 
   const jumpTo = (exIdx: number) => {
     if (!active) return;
-    const doneCount = active.sets.filter(
-      (s) => s.exerciseSlug === active.plan[exIdx].exerciseSlug).length;
+    const slug = active.plan[exIdx].exerciseSlug;
+    const doneIdx = new Set(
+      active.sets.filter((s) => s.exerciseSlug === slug).map((s) => s.setIndex));
+    const firstUndone = active.plan[exIdx].sets.findIndex((_, i) => !doneIdx.has(i));
     updateActive((s) => ({
       ...s, cursorExercise: exIdx,
-      cursorSet: Math.min(doneCount, s.plan[exIdx].sets.length - 1),
+      cursorSet: firstUndone === -1 ? s.plan[exIdx].sets.length - 1 : firstUndone,
     }));
     lastInputKey.current = '';
   };
