@@ -960,8 +960,10 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <div className="flex items-center justify-between">
               <button onClick={() => setWorkoutOpen(false)} aria-label="返回今日頁"
                 className="rounded-full border border-current px-3 py-1.5 text-xs font-extrabold opacity-80">‹ 返回</button>
-              <p className="ft-hero-sub text-xs font-bold">{active.title}｜已完成 {active.sets.length} 組</p>
+              <button onClick={finishSession} aria-label="完成整場訓練"
+                className="rounded-full border border-current px-3 py-1.5 text-xs font-extrabold">完成訓練</button>
             </div>
+            <p className="ft-hero-sub mt-2 text-right text-xs font-bold">{active.title}｜已完成 {active.sets.length} 組</p>
             <h3 className="mt-2 text-2xl font-extrabold tracking-tight">{curExercise.nameZh}</h3>
             <p className="ft-hero-sub text-xs">{curExercise.notesZh}</p>
             {curExercise.supersetGroup && (
@@ -1048,7 +1050,6 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <div className="flex gap-2">
               <button onClick={addSet} className="flex-1 rounded-xl ft-muted-bg py-2 font-extrabold ft-sub">加一組</button>
               <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl ft-muted-bg py-2 font-extrabold ft-sub">換動作</button>
-              <button onClick={finishSession} className="ft-muted-bg ft-text flex-1 rounded-xl py-2 font-extrabold">完成訓練</button>
             </div>
             {swapOpen && (() => {
               const current = LIBRARY.find((e) => e.slug === curExercise.exerciseSlug);
