@@ -185,6 +185,20 @@ export async function flushSyncQueue(): Promise<string[]> {
   for (const op of [...queue]) {
     const s = op.payload;
     try {
+      // sessions.scheduled_id 有 FK 指向 scheduled_sessions；本機排程未曾同步雲端時
+      // 直接 upsert session 會被 FK 擋下、佇列永遠送不出去。先補上排程列。
+      if (s.scheduledId) {
+        const { error: schedError } = await supabase.from('scheduled_sessions').upsert({
+          id: s.scheduledId,
+          user_id: user.id,
+          template_slug: s.templateSlug,
+          scheduled_for: s.startedAt,
+          optional: false,
+          status: s.status === 'completed' ? 'completed' : 'planned',
+          updated_at: new Date().toISOString(),
+        });
+        if (schedError) throw schedError;
+      }
       const { error: sessionError } = await supabase.from('sessions').upsert({
         id: s.id,
         user_id: user.id,
