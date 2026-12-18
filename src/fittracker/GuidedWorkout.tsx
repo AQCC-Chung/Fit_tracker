@@ -402,12 +402,14 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     if (!active || !curExercise || lastInputKey.current === inputKey) return;
     lastInputKey.current = inputKey;
     const isDumbbellPair = curPlanned?.targetWeightLeftKg != null;
-    // 計畫空格已含上次紀錄與本次打勾套入值，優先於上次紀錄顯示
+    // 本組已完成（跳回更正）時預填已記錄值，避免用計畫值靜默覆蓋
+    const existing = active.sets.find(
+      (r) => r.exerciseSlug === curExercise.exerciseSlug && r.setIndex === active.cursorSet);
     setInput({
-      weight: String(curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? ''),
-      left: String(curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg ?? ''),
-      right: String(curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg ?? ''),
-      reps: String(curPlanned?.targetReps ?? lastSet?.reps ?? ''),
+      weight: String(existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? ''),
+      left: String(existing?.weightLeftKg ?? curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg ?? ''),
+      right: String(existing?.weightRightKg ?? curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg ?? ''),
+      reps: String(existing?.reps ?? curPlanned?.targetReps ?? lastSet?.reps ?? ''),
       rpe: '',
       setType: 'normal',
       notes: '',
@@ -417,6 +419,8 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
 
   const completeSet = () => {
     if (!active || !curExercise) return;
+    // 全部完成後游標停在 sets.length，再按完成不應多記一組
+    if (active.cursorSet >= curExercise.sets.length) return;
     const isPair = curPlanned?.targetWeightLeftKg != null || input.left !== '' || input.right !== '';
     const record: SetRecord = {
       id: uuid(),
@@ -499,7 +503,10 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     updateActive((s) => {
       const plan = s.plan.map((e, i) => i === s.cursorExercise
         ? { ...e, sets: [...e.sets, { ...e.sets[e.sets.length - 1] }] } : e);
-      return { ...s, plan };
+      // 已全部完成時加一組，游標移到新增的那組
+      const cursorSet = s.cursorSet >= s.plan[s.cursorExercise].sets.length
+        ? s.plan[s.cursorExercise].sets.length : s.cursorSet;
+      return { ...s, plan, cursorSet };
     });
   };
 
@@ -512,7 +519,10 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
           sessions,
         )[0]
         : e);
-      return { ...s, plan, cursorSet: 0 };
+      // 換動作後移除原動作已記的組，避免孤兒紀錄灌水總組數與容量
+      const oldSlug = s.plan[s.cursorExercise].exerciseSlug;
+      const sets = s.sets.filter((r) => r.exerciseSlug !== oldSlug);
+      return { ...s, plan, sets, cursorSet: 0 };
     });
     lastInputKey.current = '';
     setSwapOpen(false);
@@ -1065,16 +1075,17 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             {swapOpen && (() => {
               const current = LIBRARY.find((e) => e.slug === curExercise.exerciseSlug);
               const query = swapQuery.trim().toLowerCase();
+              const inPlan = new Set(active.plan.map((e) => e.exerciseSlug));
               const list = query
-                ? LIBRARY.filter((e) => e.slug !== curExercise.exerciseSlug
+                ? LIBRARY.filter((e) => !inPlan.has(e.slug)
                   && (e.nameZh.includes(swapQuery.trim())
                     || e.nameEn.toLowerCase().includes(query)
                     || e.muscle.includes(swapQuery.trim())
                     || e.pattern.includes(swapQuery.trim())
                     || e.equipment.includes(swapQuery.trim())))
                 : swapTab === '推薦'
-                  ? similarExercises(LIBRARY, curExercise.exerciseSlug)
-                  : LIBRARY.filter((e) => e.muscle === swapTab && e.slug !== curExercise.exerciseSlug);
+                  ? similarExercises(LIBRARY, curExercise.exerciseSlug).filter((e) => !inPlan.has(e.slug))
+                  : LIBRARY.filter((e) => e.muscle === swapTab && !inPlan.has(e.slug));
               return (
                 <div className="space-y-2">
                   <p className="text-xs font-extrabold ft-sub">
@@ -1146,7 +1157,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                 <button key={`${e.exerciseSlug}-${i}`} onClick={() => jumpTo(i)}
                   className={`flex w-full justify-between rounded-xl px-3 py-2 text-sm font-bold ${i === active.cursorExercise ? 'ft-accent-soft ft-accent-text' : 'ft-card-bg ft-sub border ft-border'}`}>
                   <span>{i + 1}. {e.nameZh}{e.supersetGroup ? `（超級組 ${e.supersetGroup}）` : ''}</span>
-                  <span>{done}／{e.sets.length} 組</span>
+                  <span>{Math.min(done, e.sets.length)}／{e.sets.length} 組</span>
                 </button>
               );
             })}
