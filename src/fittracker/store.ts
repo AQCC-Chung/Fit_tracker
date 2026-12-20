@@ -57,7 +57,9 @@ export async function pullRemoteSessions(
   if (error || !remoteSessions) return null;
   const localIds = new Set(local.map((s) => s.id));
   const missing = remoteSessions.filter((r) => !localIds.has(r.id));
-  if (!missing.length) return local;
+  // 無遠端獨有紀錄回傳 null（不可回傳呼叫端傳入的舊 local 快照，
+  // 否則呼叫端 setSessions(舊快照) 會覆蓋拉取期間剛完成的組）
+  if (!missing.length) return null;
   const { data: remoteSets, error: setsError } = await supabase
     .from('set_records')
     .select('*')
@@ -96,7 +98,14 @@ export async function pullRemoteSessions(
     plan: Array.isArray(r.plan_snapshot) ? r.plan_snapshot : [],
     syncedAt: r.updated_at ?? null,
   }));
-  const merged = [...local, ...added]
+  // 合併時重讀本機最新狀態：拉取期間（鎖屏回前景、token 刷新觸發）
+  // 使用者可能剛完成一組，用傳入的舊快照合併會把該組與游標 revert，
+  // 畫面看起來就是按完成沒反應、輸入重量被預填覆蓋。
+  const fresh = loadSessions();
+  const freshIds = new Set(fresh.map((s) => s.id));
+  const toAdd = added.filter((s) => !freshIds.has(s.id));
+  if (!toAdd.length) return null;
+  const merged = [...fresh, ...toAdd]
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   saveSessions(merged);
   return merged;

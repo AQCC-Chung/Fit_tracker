@@ -220,9 +220,11 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       setUserEmail(data.user?.email ?? null);
       if (data.user) void syncBothWays();
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       setUserEmail(session?.user?.email ?? null);
-      if (session) void syncBothWays();
+      // TOKEN_REFRESHED（鎖屏回前景／每小時刷新）不重跑雙向同步，
+      // 避免訓練中拉取遠端與剛完成的組競態
+      if (session && event !== 'TOKEN_REFRESHED') void syncBothWays();
     });
     return () => sub.subscription.unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -419,8 +421,20 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
 
   const completeSet = () => {
     if (!active || !curExercise) return;
-    // 全部完成後游標停在 sets.length，再按完成不應多記一組
-    if (active.cursorSet >= curExercise.sets.length) return;
+    // 全部完成後游標停在 sets.length，再按完成不應多記一組，但要給回饋
+    if (active.cursorSet >= curExercise.sets.length) {
+      setToast({ id: Date.now(), title: '全部動作已完成', body: '按右上角「完成訓練」收工。' });
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+      return;
+    }
+    // 重量與次數都空著不記錄，避免誤觸把一組記成空重量
+    if (input.weight === '' && input.left === '' && input.right === '' && input.reps === '') {
+      setToast({ id: Date.now(), title: '尚未填重量與次數', body: '填好再按完成這組，這一組沒有被記錄。' });
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+      return;
+    }
     const isPair = curPlanned?.targetWeightLeftKg != null || input.left !== '' || input.right !== '';
     const record: SetRecord = {
       id: uuid(),
@@ -802,11 +816,11 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
         </span>
       ))}
       {toast && (
-        <button key={toast.id} onClick={() => setToast(null)}
-          className="ft-toast ft-hero fixed left-1/2 top-[calc(16px+env(safe-area-inset-top))] z-[80] w-[min(92vw,26rem)] -translate-x-1/2 rounded-3xl px-5 py-4 text-left shadow-2xl">
+        <div key={toast.id} aria-live="polite"
+          className="ft-toast ft-hero pointer-events-none fixed left-1/2 top-[calc(16px+env(safe-area-inset-top))] z-[80] w-[min(92vw,26rem)] -translate-x-1/2 rounded-3xl px-5 py-4 text-left shadow-2xl">
           <p className="font-extrabold ft-success-text">{toast.title}</p>
           <p className="mt-1 text-sm font-bold opacity-80">{toast.body}</p>
-        </button>
+        </div>
       )}
       {/* 同步與登入狀態 */}
       <div className="rounded-2xl ft-card-bg p-4 shadow-sm border ft-border text-sm">
@@ -993,13 +1007,13 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
           </div>
 
           {restLeft !== null && (
-            <div className="ft-glass ft-accessory fixed left-4 right-4 z-40 mx-auto flex max-w-md items-center gap-3 rounded-full px-5 py-3">
+            <div className="ft-glass ft-accessory pointer-events-none fixed left-4 right-4 z-40 mx-auto flex max-w-md items-center gap-3 rounded-full px-5 py-3">
               <span className="ft-sub text-sm font-bold">休息</span>
               <span className="text-lg font-extrabold">{restLeft} 秒</span>
               <span className="flex-1" />
-              <button className="ft-muted-bg rounded-full px-3 py-1.5 text-xs font-bold"
+              <button className="ft-muted-bg pointer-events-auto rounded-full px-3 py-1.5 text-xs font-bold"
                 onClick={() => extendRest(30)}>+30 秒</button>
-              <button className="ft-accent rounded-full px-3 py-1.5 text-xs font-extrabold"
+              <button className="ft-accent pointer-events-auto rounded-full px-3 py-1.5 text-xs font-extrabold"
                 onClick={clearRest}>跳過</button>
             </div>
           )}
@@ -1013,8 +1027,8 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <div className="grid grid-cols-3 gap-2">
               {curPlanned?.targetWeightLeftKg != null ? (
                 <>
-                  {numField('左手 kg', input.left, (v) => setInput({ ...input, left: v }))}
-                  {numField('右手 kg', input.right, (v) => setInput({ ...input, right: v }))}
+                  {numField('左手 kg', input.left, (v) => setInput((prev) => ({ ...prev, left: v })))}
+                  {numField('右手 kg', input.right, (v) => setInput((prev) => ({ ...prev, right: v })))}
                 </>
               ) : (
                 numField(
@@ -1024,11 +1038,11 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                       ? '額外負重 kg'
                       : '重量 kg',
                   input.weight,
-                  (v) => setInput({ ...input, weight: v }),
+                  (v) => setInput((prev) => ({ ...prev, weight: v })),
                 )
               )}
-              {numField('次數', input.reps, (v) => setInput({ ...input, reps: v }), '1')}
-              {loadShowRpe() && numField('RPE（選填）', input.rpe, (v) => setInput({ ...input, rpe: v }), '0.5')}
+              {numField('次數', input.reps, (v) => setInput((prev) => ({ ...prev, reps: v })), '1')}
+              {loadShowRpe() && numField('RPE（選填）', input.rpe, (v) => setInput((prev) => ({ ...prev, rpe: v })), '0.5')}
             </div>
             {weightModeForSlug(curExercise.exerciseSlug) === 'assisted' && (
               <p className="text-xs font-bold text-amber-600">
@@ -1042,13 +1056,13 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             )}
             <div className="flex gap-2 items-center flex-wrap">
               {(Object.keys(SET_TYPE_LABEL) as SetType[]).map((t) => (
-                <button key={t} onClick={() => setInput({ ...input, setType: t })}
+                <button key={t} onClick={() => setInput((prev) => ({ ...prev, setType: t }))}
                   className={`rounded-full px-3 py-1 text-xs font-extrabold ${input.setType === t ? 'ft-accent' : 'ft-muted-bg ft-sub'}`}>
                   {SET_TYPE_LABEL[t]}
                 </button>
               ))}
               <input placeholder="備註（選填）" value={input.notes}
-                onChange={(e) => setInput({ ...input, notes: e.target.value })}
+                onChange={(e) => setInput((prev) => ({ ...prev, notes: e.target.value }))}
                 className="flex-1 min-w-32 rounded-xl border ft-border px-3 py-2 text-sm" />
             </div>
             <div className="relative">
