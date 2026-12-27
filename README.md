@@ -15,11 +15,21 @@ npm run build
 ## 後端（Supabase）
 
 - 預設連到作者的 Supabase 專案（anon key 為公開金鑰，資料由 RLS 保護，
-  公開註冊關閉，僅作者帳號可登入）。
+  公開註冊關閉，僅作者與受邀帳號可登入；資料以 user_id＋RLS 隔離）。
 - 使用自己的後端：設定頁「後端連線」填自己的 Project URL 與 anon key，
   或用設定連結（`#sb_url=...&sb_key=...`）自動填入。
 - 自建後端步驟：在自己的 Supabase 專案依序執行 `supabase/migrations/` 的 SQL，
   Auth 設定 Site URL／Redirect URLs 為本網站網址，開啟 Email 註冊。
+
+## 邀請制多用戶（作者專案）
+
+作者專案維持關閉公開註冊，由作者在 Supabase Dashboard >
+Authentication > Users 以 Invite user 逐一邀請熟人；受邀者用預設後端
+登入即可，課表用設定頁「問卷產生課表」產生自己的，資料以 RLS 隔離、
+互不可見。既有專案開放邀請前先在 SQL Editor 執行
+`supabase/migrations/20261226_multi_user_invite.sql`
+（排程主鍵改複合鍵＋新使用者自動 seed 動作庫），再部署含
+`onConflict: 'user_id,id'` 的前端，順序不可顛倒。
 
 ## 分享版建置（用本前端＋自己的 Supabase）
 
