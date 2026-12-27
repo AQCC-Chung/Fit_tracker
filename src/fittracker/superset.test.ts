@@ -48,7 +48,7 @@ describe('nextCursorAfterSet 超級組輪替', () => {
       .toEqual({ exercise: 0, set: 1, rest: true, finished: false });
     expect(nextCursorAfterSet(plain, [done('press', 3)], 0, 3))
       .toEqual({ exercise: 1, set: 0, rest: true, finished: false });
-    expect(nextCursorAfterSet(plain, [done('fly', 2)], 1, 2).finished).toBe(true);
+    expect(nextCursorAfterSet(plain, [0,1,2,3].map(i=>done('press',i)).concat([0,1,2].map(i=>done('fly',i))), 1, 2).finished).toBe(true);
   });
 });
 
@@ -64,5 +64,46 @@ describe('加組後回到未完成處', () => {
     const plain = [ex('press', 2), ex('fly', 1)];
     const sets = [done('press', 0), done('press', 1), done('fly', 0)];
     expect(nextCursorAfterSet(plain, sets, 0, 1).finished).toBe(true);
+  });
+});
+
+describe('超級組循環優化（2026-12-27 模擬發現）', () => {
+  it('先跳 B 開輪，下一輪維持 B 先，不連做 A 兩組', () => {
+    const sets = [done('overhead', 0), done('curl', 0)];
+    expect(nextCursorAfterSet(plan, sets, 0, 0))
+      .toEqual({ exercise: 1, set: 1, rest: true, finished: false });
+  });
+
+  it('組員不相鄰時，中間動作不被跳過、不提早 finished', () => {
+    const p = [ex('a', 2, 'S'), ex('x', 2), ex('b', 2, 'S')];
+    const sets = [done('a', 0), done('b', 0), done('a', 1), done('b', 1)];
+    expect(nextCursorAfterSet(p, sets, 2, 1))
+      .toEqual({ exercise: 1, set: 0, rest: true, finished: false });
+  });
+
+  it('更正舊組後回到未完成進度，不誤報全部完成', () => {
+    const sets = [done('curl', 0), done('overhead', 0), done('curl', 1), done('overhead', 1)];
+    const next = nextCursorAfterSet(plan, sets, 0, 0);
+    expect(next.finished).toBe(false);
+    expect(next).toEqual({ exercise: 0, set: 2, rest: false, finished: false });
+  });
+
+  it('三人組與不等組數完整循環不漏組', () => {
+    for (const p of [
+      [ex('a', 3, 'S'), ex('b', 3, 'S'), ex('c', 3, 'S'), ex('d', 2)],
+      [ex('a', 4, 'S'), ex('b', 2, 'S'), ex('c', 2)],
+      [ex('a', 2, 'S'), ex('b', 4, 'S'), ex('c', 2)],
+    ]) {
+      const sets: SetRecord[] = [];
+      let e = 0; let s = 0;
+      for (let i = 0; i < 40; i++) {
+        sets.push(done(p[e].exerciseSlug, s));
+        const n = nextCursorAfterSet(p, sets, e, s);
+        if (n.finished) break;
+        e = n.exercise; s = n.set;
+      }
+      expect(sets.length).toBe(p.reduce((sum, x) => sum + x.sets.length, 0));
+      expect(new Set(sets.map((x) => `${x.exerciseSlug}#${x.setIndex}`)).size).toBe(sets.length);
+    }
   });
 });

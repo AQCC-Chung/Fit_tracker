@@ -396,6 +396,20 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     [sessions, curExercise, active?.id],
   );
   const lastSet = lastSets[active?.cursorSet ?? 0] ?? lastSets[lastSets.length - 1] ?? null;
+  // 超級組預覽：完成本組後接哪個動作、要不要休息（訓練中不用猜）
+  const supersetNext = (() => {
+    if (!active || !curExercise?.supersetGroup) return null;
+    if (active.cursorSet >= curExercise.sets.length) return null;
+    const hypothetical = [
+      ...active.sets.filter(
+        (r) => !(r.exerciseSlug === curExercise.exerciseSlug && r.setIndex === active.cursorSet)),
+      { exerciseSlug: curExercise.exerciseSlug, setIndex: active.cursorSet } as SetRecord,
+    ];
+    const n = nextCursorAfterSet(active.plan, hypothetical, active.cursorExercise, active.cursorSet);
+    if (n.finished) return '完成本組後：全部動作完成';
+    const target = active.plan[n.exercise];
+    return `完成本組後：${n.rest ? '休息後' : '不休息直接'}接 ${target.nameZh} 第 ${n.set + 1} 組`;
+  })();
 
   const [input, setInput] = useState({ weight: '', left: '', right: '', reps: '', rpe: '', setType: 'normal' as SetType, notes: '' });
   const inputKey = active ? `${active.id}-${active.cursorExercise}-${active.cursorSet}` : '';
@@ -498,7 +512,14 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     setQueueCount(loadQueue().length);
     void tryFlush();
     // 超級組同輪內不休息，整輪完成才啟動休息計時
-    if (!next.finished && next.rest) startRest(curExercise.restSeconds);
+    if (!next.finished && next.rest) {
+      const restSec = curExercise.supersetGroup
+        ? Math.max(...active.plan
+            .filter((e) => e.supersetGroup === curExercise.supersetGroup)
+            .map((e) => e.restSeconds))
+        : curExercise.restSeconds;
+      startRest(restSec);
+    }
     else clearRest();
   };
 
@@ -1005,7 +1026,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <h3 className="mt-2 text-2xl font-extrabold tracking-tight">{curExercise.nameZh}</h3>
             <p className="ft-hero-sub text-xs">{curExercise.notesZh}</p>
             {curExercise.supersetGroup && (
-              <p className="ft-hero-sub text-xs font-extrabold underline underline-offset-2">超級組 {curExercise.supersetGroup}：與相鄰動作無縫銜接</p>
+              <p className="ft-hero-sub text-xs font-extrabold underline underline-offset-2">超級組 {curExercise.supersetGroup}｜第 {active.cursorSet + 1} 輪{supersetNext ? `｜${supersetNext}` : ''}</p>
             )}
           </div>
 
