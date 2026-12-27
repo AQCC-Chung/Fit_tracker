@@ -30,7 +30,7 @@ import {
 } from './profile';
 import {
   MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
-  weightModeForSlug,
+  weightModeForSlug, isDumbbellPairSlug,
   type LibraryExercise, type MuscleGroup,
 } from './library';
 import { loadGeneratedTemplates } from './generator';
@@ -403,20 +403,23 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   useEffect(() => {
     if (!active || !curExercise || lastInputKey.current === inputKey) return;
     lastInputKey.current = inputKey;
-    const isDumbbellPair = curPlanned?.targetWeightLeftKg != null;
+    const isDumbbellPair = isDumbbellPairSlug(curExercise.exerciseSlug) || curPlanned?.targetWeightLeftKg != null;
     // 本組已完成（跳回更正）時預填已記錄值，避免用計畫值靜默覆蓋
     const existing = active.sets.find(
       (r) => r.exerciseSlug === curExercise.exerciseSlug && r.setIndex === active.cursorSet);
+    // 雙啞鈴舊紀錄只有單一重量時，該值為單手重量，左右各預填一份
+    const pairFallback = isDumbbellPair
+      ? (existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? '')
+      : '';
     setInput({
       weight: String(existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? ''),
-      left: String(existing?.weightLeftKg ?? curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg ?? ''),
-      right: String(existing?.weightRightKg ?? curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg ?? ''),
+      left: String(existing?.weightLeftKg ?? curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg ?? pairFallback),
+      right: String(existing?.weightRightKg ?? curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg ?? pairFallback),
       reps: String(existing?.reps ?? curPlanned?.targetReps ?? lastSet?.reps ?? ''),
       rpe: '',
       setType: 'normal',
       notes: '',
     });
-    void isDumbbellPair;
   }, [inputKey, active, curExercise, curPlanned, lastSet]);
 
   const completeSet = () => {
@@ -435,7 +438,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       toastTimer.current = window.setTimeout(() => setToast(null), 4000);
       return;
     }
-    const isPair = curPlanned?.targetWeightLeftKg != null || input.left !== '' || input.right !== '';
+    const isPair = isDumbbellPairSlug(curExercise.exerciseSlug) || curPlanned?.targetWeightLeftKg != null || input.left !== '' || input.right !== '';
     const record: SetRecord = {
       id: uuid(),
       exerciseSlug: curExercise.exerciseSlug,
@@ -1025,7 +1028,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
               {lastSet && <span className="ft-sub">｜上次 {effectiveWeightKg(lastSet)}kg×{lastSet.reps ?? '-'}</span>}
             </p>
             <div className="grid grid-cols-3 gap-2">
-              {curPlanned?.targetWeightLeftKg != null ? (
+              {isDumbbellPairSlug(curExercise.exerciseSlug) || curPlanned?.targetWeightLeftKg != null ? (
                 <>
                   {numField('左手 kg', input.left, (v) => setInput((prev) => ({ ...prev, left: v })))}
                   {numField('右手 kg', input.right, (v) => setInput((prev) => ({ ...prev, right: v })))}

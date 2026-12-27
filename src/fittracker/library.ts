@@ -42,6 +42,29 @@ export function weightModeForSlug(slug: string): WeightMode {
   return WEIGHT_MODES[slug] ?? 'external';
 }
 
+/**
+ * 雙啞鈴動作：左右手各拿一顆，輸入格分左／右手 kg，
+ * 有效重量為兩邊加總（logic.effectiveWeightKg）。
+ * 單顆啞鈴動作（單臂划船、牧師椅彎舉、集中彎舉、俯身臂屈伸、
+ * 高腳杯深蹲、啞鈴臀推、過頭臂屈伸、俄羅斯轉體、單腿硬舉）
+ * 不在此列，維持單一重量格。
+ */
+const DUMBBELL_PAIR_SLUGS = new Set([
+  'dumbbell-incline-bench-press', 'dumbbell-bench-press',
+  'decline-dumbbell-press', 'dumbbell-fly',
+  'dumbbell-seated-shoulder-press', 'arnold-press',
+  'dumbbell-lateral-raises', 'chest-supported-rear-delt-fly',
+  'dumbbell-shrug', 'farmer-carry',
+  'incline-db-curl', 'dumbbell-alternating-curl',
+  'dumbbell-hammer-curl', 'spider-curl',
+  'bulgarian-split-squat', 'dumbbell-split-squat', 'step-up',
+  'dumbbell-calf-raise', 'dumbbell-romanian-deadlift',
+]);
+
+export function isDumbbellPairSlug(slug: string): boolean {
+  return DUMBBELL_PAIR_SLUGS.has(slug);
+}
+
 /** 把輸入的重量換算成實際負荷（kg）。 */
 export function effectiveLoadKg(slug: string, enteredKg: number | null, bodyWeightKg: number = BODYWEIGHT_KG): number {
   const mode = weightModeForSlug(slug);
