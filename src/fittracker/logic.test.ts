@@ -147,7 +147,7 @@ describe('週量統計與上次重量', () => {
     const older = makeSession({ id: 'old', sets: [makeSet({ weightKg: 50 })] });
     const newer = makeSession({
       id: 'new', startedAt: '2026-12-21T19:00:00.000Z',
-      sets: [makeSet({ weightKg: 55 }), makeSet({ weightKg: 55, setIndex: 1 })],
+      sets: [makeSet({ weightKg: 55, completedAt: '2026-12-21T19:30:00.000Z' }), makeSet({ weightKg: 55, setIndex: 1, completedAt: '2026-12-21T19:35:00.000Z' })],
     });
     expect(lastSetsForExercise([older, newer], 'bench')).toHaveLength(2);
     expect(lastSetsForExercise([older, newer], 'bench', 'new')[0].weightKg).toBe(50);
@@ -196,7 +196,7 @@ describe('Sheets 彙總列', () => {
     expect(row.sourceId).toBe('FitTracker:session-1');
     expect(row.content).toBe('Chest & Biceps 胸＋二頭(2組)');
     expect(row.met).toBe(5.0);
-    expect(row.hours).toBe(0.8);
+    expect(row.hours).toBe(0.3); // 第一組 19:30 起算至 19:48
   });
 });
 
@@ -307,5 +307,29 @@ describe('參數化 profile', () => {
   it('輔助負荷依個人體重計算', () => {
     expect(effectiveLoadKg('assisted-pull-up', 25, 80)).toBe(55);
     expect(effectiveLoadKg('pull-up', 10, 60)).toBe(70);
+  });
+});
+
+describe('複雜情境回歸（2026-12-27）', () => {
+  it('隔日續用場次日期與時數以第一組起算，不用 startedAt', () => {
+    const s = makeSession({
+      startedAt: '2026-12-19T11:28:00.000Z',
+      endedAt: '2026-12-20T12:36:00.000Z',
+      sets: [makeSet({ completedAt: '2026-12-20T11:01:00.000Z' })],
+    });
+    const row = summaryRow(s);
+    expect(row.hours).toBe(1.58);
+  });
+
+  it('金字塔逐組不同目標不被打勾套入覆蓋，已完成組不動', () => {
+    const plan = makePlan([
+      { ...blankSet, targetWeightKg: 60 },
+      { ...blankSet, targetWeightKg: 70 },
+      { ...blankSet, targetWeightKg: 60 },
+    ]);
+    const next = propagateSetToRemaining(
+      plan, 0, 0, makeSet({ weightKg: 62.5, reps: 7 }), new Set([0, 2]));
+    expect(next[0].sets[1].targetWeightKg).toBe(70);
+    expect(next[0].sets[2].targetWeightKg).toBe(60);
   });
 });

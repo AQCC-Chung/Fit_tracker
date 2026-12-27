@@ -51,3 +51,18 @@ describe('parseBackup', () => {
     expect(() => parseBackup(data)).toThrow('檔案格式不正確');
   });
 });
+
+describe('parseBackup 深層驗證（2026-12-27）', () => {
+  const good = { ...session, status: 'completed' };
+  it.each([
+    ['sets 含 null', { sessions: [{ ...good, sets: [null] }] }],
+    ['sets 重量非數字', { sessions: [{ ...good, sets: [{ exerciseSlug: 'a', setIndex: 0, completedAt: session.startedAt, weightKg: 'abc' }] }] }],
+    ['重複 session id', { sessions: [good, good] }],
+    ['status 無效', { sessions: [{ ...good, status: 'hacked' }] }],
+    ['schedule status 無效', { sessions: [good], schedule: [{ ...scheduleItem, status: 'hacked' }] }],
+    ['movedFrom 非陣列', { sessions: [good], schedule: [{ ...scheduleItem, movedFrom: 123 }] }],
+    ['trainingDays 非陣列', { sessions: [good], profile: { trainingDays: 'Mon' } }],
+  ])('拒絕%s', (_n, data) => {
+    expect(() => parseBackup(data)).toThrow('檔案格式不正確');
+  });
+});

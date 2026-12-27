@@ -27,8 +27,15 @@ function consumeSetupLink(): void {
     const url = params.get('sb_url');
     const key = params.get('sb_key');
     if (url && key) {
-      localStorage.setItem(URL_KEY, url);
-      localStorage.setItem(ANON_KEY, key);
+      // 安全：設定連結只接受官方 Supabase 網域且須使用者確認，
+      // 避免第三方連結無聲把後端換成攻擊者專案竊取登入密碼
+      const host = new URL(url).hostname;
+      const isSupabase = host.endsWith('.supabase.co');
+      if (isSupabase && window.confirm(
+        `要把 FitTracker 後端切換為 ${host} 嗎？\n切換後登入與訓練資料將送往該專案。`)) {
+        localStorage.setItem(URL_KEY, url);
+        localStorage.setItem(ANON_KEY, key);
+      }
     }
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   } catch {
@@ -76,6 +83,11 @@ export function isSupabaseConfigured(): boolean {
 export function getSupabase(): SupabaseClient | null {
   const config = getBackendConfig();
   if (!config) return null;
-  if (!client) client = createClient(config.url, config.anonKey);
+  try {
+    if (!client) client = createClient(config.url, config.anonKey);
+  } catch (e) {
+    console.error('Supabase 設定無效，視為未設定', e);
+    return null;
+  }
   return client;
 }

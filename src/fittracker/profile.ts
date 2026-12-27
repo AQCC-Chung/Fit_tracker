@@ -57,7 +57,41 @@ export function loadProfile(): UserProfile {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return DEFAULT_PROFILE;
     const parsed = JSON.parse(raw) as Partial<UserProfile>;
-    return { ...DEFAULT_PROFILE, ...parsed };
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return DEFAULT_PROFILE;
+    }
+    // 逐欄位驗證：損壞值回退預設，避免產生器 crash 或靜默放寬限制
+    const merged = { ...DEFAULT_PROFILE, ...parsed };
+    const oneOf = <T,>(v: unknown, allowed: T[], fallback: T): T =>
+      allowed.includes(v as T) ? (v as T) : fallback;
+    const num = (v: unknown, fallback: number) =>
+      typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback;
+    const strArr = (v: unknown, fallback: string[]) =>
+      Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : fallback;
+    merged.bodyWeightKg = num(merged.bodyWeightKg, DEFAULT_PROFILE.bodyWeightKg);
+    merged.heightCm = num(merged.heightCm, DEFAULT_PROFILE.heightCm);
+    merged.age = num(merged.age, DEFAULT_PROFILE.age);
+    merged.sex = oneOf(merged.sex, ['male', 'female', 'other'], DEFAULT_PROFILE.sex);
+    merged.goal = oneOf(merged.goal,
+      ['hypertrophy', 'fat-loss', 'strength', 'fitness'], DEFAULT_PROFILE.goal);
+    merged.sessionMinutes = oneOf(merged.sessionMinutes, [45, 60, 75, 90],
+      DEFAULT_PROFILE.sessionMinutes);
+    merged.experience = oneOf(merged.experience,
+      ['beginner', 'intermediate', 'advanced'], DEFAULT_PROFILE.experience);
+    merged.equipment = oneOf(merged.equipment,
+      ['full-gym', 'small-studio', 'home-dumbbell', 'bodyweight'], DEFAULT_PROFILE.equipment);
+    merged.cardio = oneOf(merged.cardio, ['none', 'after', 'separate-day'], DEFAULT_PROFILE.cardio);
+    merged.avoid = strArr(merged.avoid, DEFAULT_PROFILE.avoid);
+    merged.focus = strArr(merged.focus, DEFAULT_PROFILE.focus);
+    merged.trainingDays = Array.isArray(merged.trainingDays)
+      && merged.trainingDays.every((d) => d && typeof d === 'object'
+        && Number.isInteger(d.weekday) && d.weekday >= 0 && d.weekday <= 6
+        && typeof d.templateSlug === 'string')
+      ? merged.trainingDays : DEFAULT_PROFILE.trainingDays;
+    merged.trainingTime = typeof merged.trainingTime === 'string'
+      && /^([01]\d|2[0-3]):[0-5]\d$/.test(merged.trainingTime)
+      ? merged.trainingTime : DEFAULT_PROFILE.trainingTime;
+    return merged;
   } catch {
     return DEFAULT_PROFILE;
   }

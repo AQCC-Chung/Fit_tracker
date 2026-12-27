@@ -10,7 +10,7 @@ import type {
 import {
   autoFinishEndedAt, computePRs, effectiveWeightKg, generateSchedule,
   lastSetsForExercise, prefillPlanFromHistory, propagateSetToRemaining,
-  sessionDurationMin, setVolumeKg, shouldAutoFinish, weeklyStats,
+  sessionDate, sessionDateStr, sessionDurationMin, setVolumeKg, shouldAutoFinish, weeklyStats,
 } from './logic';
 import {
   flushSyncQueue, loadQueue, loadSchedule, loadSessions, pullRemoteSessions,
@@ -146,7 +146,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const active = sessions.find((s) => s.status === 'active') ?? null;
   const completed = useMemo(
     () => sessions.filter((s) => s.status === 'completed')
-      .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+      .sort((a, b) => sessionDate(b).getTime() - sessionDate(a).getTime()),
     [sessions],
   );
 
@@ -452,6 +452,15 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       toastTimer.current = window.setTimeout(() => setToast(null), 4000);
       return;
     }
+    // 輸入驗證：負數／NaN 不記錄（type=number 仍可輸入負號與異常值）
+    const numericInputs = [input.weight, input.left, input.right, input.reps, input.rpe]
+      .filter((v) => v !== '');
+    if (numericInputs.some((v) => !Number.isFinite(Number(v)) || Number(v) < 0)) {
+      setToast({ id: Date.now(), title: '數值不正確', body: '重量與次數不可為負數，這一組沒有被記錄。' });
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+      return;
+    }
     const isPair = isDumbbellPairSlug(curExercise.exerciseSlug) || curPlanned?.targetWeightLeftKg != null || input.left !== '' || input.right !== '';
     const record: SetRecord = {
       id: uuid(),
@@ -482,7 +491,11 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     const updated: WorkoutSession = {
       ...active,
       // 打勾後把本組重量與次數套入同動作後續空格
-      plan: propagateSetToRemaining(active.plan, active.cursorExercise, active.cursorSet, record),
+      plan: propagateSetToRemaining(
+        active.plan, active.cursorExercise, active.cursorSet, record,
+        new Set(sets.filter((r) => r.exerciseSlug === curExercise.exerciseSlug)
+          .map((r) => r.setIndex)),
+      ),
       sets,
       cursorExercise: nextEx,
       cursorSet: next.set,
@@ -785,7 +798,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       const sets = session.sets.filter((s) => s.exerciseSlug === effectiveTrendSlug);
       if (!sets.length) return [];
       return [{
-        date: session.startedAt.slice(5, 10),
+        date: sessionDateStr(session).slice(5, 10),
         maxWeight: Math.max(...sets.map(effectiveWeightKg)),
         volume: sets.reduce((sum, s) => sum + setVolumeKg(s), 0),
       }];
@@ -1210,7 +1223,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <div key={s.id} className="rounded-2xl ft-card-bg border ft-border p-4">
               <button className="w-full text-left" onClick={() => setHistoryOpenId(historyOpenId === s.id ? null : s.id)}>
                 <p className="font-extrabold ft-text">
-                  {s.startedAt.slice(0, 10)} {s.titleZh}
+                  {sessionDateStr(s)} {s.titleZh}
                   <span className="ml-2 text-xs ft-sub">
                     {s.sets.length} 組｜{sessionDurationMin(s)} 分鐘｜{s.syncedAt ? '已同步' : '待同步'}
                   </span>

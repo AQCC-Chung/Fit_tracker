@@ -31,11 +31,16 @@ function write(key: string, value: unknown): void {
   }
 }
 
-export const loadSessions = (): WorkoutSession[] => read(KEYS.sessions, []);
+// 型別損壞（非陣列）時回空陣列，避免下游 .filter throw 整頁掛掉
+const readArray = <T,>(key: string): T[] => {
+  const v = read<unknown>(key, []);
+  return Array.isArray(v) ? (v as T[]) : [];
+};
+export const loadSessions = (): WorkoutSession[] => readArray(KEYS.sessions);
 export const saveSessions = (s: WorkoutSession[]): void => write(KEYS.sessions, s);
-export const loadSchedule = (): ScheduledSession[] => read(KEYS.schedule, []);
+export const loadSchedule = (): ScheduledSession[] => readArray(KEYS.schedule);
 export const saveSchedule = (s: ScheduledSession[]): void => write(KEYS.schedule, s);
-export const loadQueue = (): SyncOp[] => read(KEYS.queue, []);
+export const loadQueue = (): SyncOp[] => readArray(KEYS.queue);
 export const saveQueue = (q: SyncOp[]): void => write(KEYS.queue, q);
 
 /**
@@ -129,28 +134,32 @@ export async function syncScheduleToSupabase(
     const { data: auth } = await supabase.auth.getUser();
     const user = auth.user;
     if (!user) return 'not-logged-in';
+    // 先組列驗證日期（無效日期在此 throw，雲端尚未更動），
+    // 再 upsert、最後才刪，避免部分失敗造成雲端已刪本機還在
+    const rows = schedule.map((s) => {
+      const when = new Date(s.scheduledFor);
+      if (Number.isNaN(when.getTime())) throw new Error(`排程日期無效：${s.scheduledFor}`);
+      return {
+        id: s.id,
+        user_id: user.id,
+        template_slug: s.templateSlug,
+        scheduled_for: when.toISOString(),
+        optional: s.optional,
+        status: s.status,
+        updated_at: new Date().toISOString(),
+      };
+    });
+    if (rows.length) {
+      const { error } = await supabase.from('scheduled_sessions')
+        .upsert(rows, { onConflict: 'user_id,id' });
+      if (error) throw error;
+    }
     if (removedIds.length) {
       const { error } = await supabase
         .from('scheduled_sessions')
         .delete()
         .eq('user_id', user.id)
         .in('id', removedIds);
-      if (error) throw error;
-    }
-    if (schedule.length) {
-      const { error } = await supabase.from('scheduled_sessions').upsert(
-        schedule.map((s) => ({
-          id: s.id,
-          user_id: user.id,
-          template_slug: s.templateSlug,
-          // 本機 ISO 無時區，轉為 instant 存 timestamptz
-          scheduled_for: new Date(s.scheduledFor).toISOString(),
-          optional: s.optional,
-          status: s.status,
-          updated_at: new Date().toISOString(),
-        })),
-        { onConflict: 'user_id,id' },
-      );
       if (error) throw error;
     }
     return 'synced';
@@ -183,7 +192,20 @@ export function queueSessionSync(session: WorkoutSession): SyncOp[] {
  * 未設定 Supabase 或未登入時直接回傳，佇列保留待之後補送。
  * 回傳成功同步的 session id 清單。
  */
+let flushing = false;
+
 export async function flushSyncQueue(): Promise<string[]> {
+  // 互斥：並行 flush 會重送同一 op，且快照 saveQueue 會吞掉期間新入列的 op
+  if (flushing) return [];
+  flushing = true;
+  try {
+    return await flushSyncQueueInner();
+  } finally {
+    flushing = false;
+  }
+}
+
+async function flushSyncQueueInner(): Promise<string[]> {
   const supabase = getSupabase();
   if (!supabase) return [];
   const { data: auth } = await supabase.auth.getUser();
@@ -191,8 +213,7 @@ export async function flushSyncQueue(): Promise<string[]> {
   if (!user) return [];
 
   const done: string[] = [];
-  let queue = loadQueue();
-  for (const op of [...queue]) {
+  for (const op of loadQueue()) {
     const s = op.payload;
     try {
       // sessions.scheduled_id 有 FK 指向 scheduled_sessions；本機排程未曾同步雲端時
@@ -257,13 +278,13 @@ export async function flushSyncQueue(): Promise<string[]> {
         );
         if (setsError) throw setsError;
       }
-      queue = removeSyncOp(queue, op.id);
+      // 重讀最新佇列再移除本 op：同步期間新入列的紀錄不可被舊快照覆蓋
+      saveQueue(removeSyncOp(loadQueue(), op.id));
       done.push(s.id);
     } catch (e) {
       console.error('同步失敗，保留佇列待補送', e);
-      queue = markSyncAttempt(queue, op.id);
+      saveQueue(markSyncAttempt(loadQueue(), op.id));
     }
-    saveQueue(queue);
   }
   return done;
 }

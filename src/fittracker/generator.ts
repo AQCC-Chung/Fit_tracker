@@ -432,14 +432,18 @@ function fitToBudget(
   const trimOrder = [...built].reverse()
     .sort((a, b) => Number(a.isFocus || a.guaranteed) - Number(b.isFocus || b.guaranteed));
   for (const b of trimOrder) {
-    while (builtCost(built) > target * 1.1 && b.role !== 'main' && b.ex.sets.length > 2) {
+    const floor = b.role === 'main' ? 3 : 2;
+    while (builtCost(built) > target * 1.1 && b.ex.sets.length > floor) {
       b.ex.sets.pop();
     }
     if (builtCost(built) <= target * 1.1) break;
   }
   while (builtCost(built) > target * 1.1 && built.length > 4) {
+    // 先移除非保證動作；仍嚴重超支（>1.25 倍）時保證動作也可移除，
+    // 使用者選的時長是硬承諾，加強部位改由其他訓練日涵蓋
+    const severe = builtCost(built) > target * 1.25;
     const idx = [...built].reverse()
-      .findIndex((b) => b.role !== 'main' && !b.guaranteed);
+      .findIndex((b) => b.role !== 'main' && (severe || !b.guaranteed));
     if (idx === -1) break;
     built.splice(built.length - 1 - idx, 1);
   }
@@ -591,7 +595,8 @@ function pickCardio(
       !!ex && equipmentAllowed(ex, profile) && !excludedByInjury(ex, avoid)
       && !(CARDIO_AVOID[ex.slug] ?? []).some((a) => avoid.has(a))
       // 有氧收尾不得與當日已排動作重複（如農夫走路）
-      && !usedToday.has(ex.slug));
+      && !usedToday.has(ex.slug)
+      && !(profile.experience === 'beginner' && BEGINNER_EXCLUDED.has(ex.slug)));
   if (!available.length) return null;
   // 依日輪替，避免每天同一種有氧；徒手以原地踏步／開合跳計時（不用棒式）
   return available[dayIndex % available.length];
@@ -741,7 +746,12 @@ export function generatePlan(profile: UserProfile, weekdays?: number[]): Generat
       }
       const isFocus = focus.includes(entry.muscle)
         || (profile.focus.includes('臀') && entry.pattern === '臀');
-      if (isFocus && slot.role !== 'core') spec.sets += 1;
+      if (isFocus && slot.role !== 'core') {
+        const cap = slot.role === 'main'
+          ? (profile.goal === 'strength' ? 5 : 6)
+          : slot.role === 'assist' ? 5 : 4;
+        spec.sets = Math.min(spec.sets + 1, cap);
+      }
       if (slot.role === 'core') spec.sets = coreSets;
       // 拉日二頭保底 3 組
       if (profile.focus.includes('手臂') && entry.muscle === '二頭') {

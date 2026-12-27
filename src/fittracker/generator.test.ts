@@ -404,3 +404,23 @@ describe('全覆蓋掃描殘留六項（2026-12-17）', () => {
     expect(names).toMatch(/深蹲|腿推|腿彎舉|腿伸展/);
   });
 });
+
+describe('複雜情境回歸（2026-12-27 全組合掃描）', () => {
+  it('新手有氧不排高技術排除動作', () => {
+    const slugs = allSlugs(profile({
+      goal: 'hypertrophy', experience: 'beginner', sessionMinutes: 45,
+      avoid: ['膝'], cardio: 'after',
+    }), [1, 2, 4, 5]);
+    expect(slugs).not.toContain('kettlebell-swing');
+  });
+
+  it('45 分鐘全加強不嚴重超標（估算 ≤1.35 倍）', () => {
+    const plan = generatePlan(profile({
+      goal: 'strength', experience: 'beginner', sessionMinutes: 45,
+      focus: ['胸', '背', '肩', '手臂', '腿', '臀', '核心'], cardio: 'after',
+    }), [1, 4]);
+    for (const t of plan.templates) {
+      expect(estimateTemplateMinutes(t)).toBeLessThanOrEqual(45 * 1.35);
+    }
+  });
+});

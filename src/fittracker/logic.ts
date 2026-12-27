@@ -65,6 +65,19 @@ export function markSyncAttempt(queue: SyncOp[], opId: string): SyncOp[] {
   return queue.map((q) => (q.id === opId ? { ...q, attempts: q.attempts + 1 } : q));
 }
 
+
+/** 場次日期基準：第一組完成時間（隔日續用未完成場次時 startedAt 為前一日，不可用）。 */
+export function sessionDate(s: WorkoutSession): Date {
+  const first = s.sets.length
+    ? Math.min(...s.sets.map((x) => new Date(x.completedAt).getTime()))
+    : NaN;
+  return Number.isFinite(first) ? new Date(first) : new Date(s.startedAt);
+}
+
+export function sessionDateStr(s: WorkoutSession): string {
+  return toLocalISODate(sessionDate(s));
+}
+
 /** 有效重量：左右單手優先加總，否則總重量。 */
 export function effectiveWeightKg(s: SetRecord): number {
   if (s.weightLeftKg != null || s.weightRightKg != null) {
@@ -111,7 +124,7 @@ export function computePRs(sessions: WorkoutSession[]): ExercisePR[] {
           maxWeightKg: Math.max(cur?.maxWeightKg ?? 0, effectiveWeightKg(s)),
           best1RM: e1,
           bestSet: s,
-          date: session.startedAt.slice(0, 10),
+          date: sessionDateStr(session),
         });
       } else if (effectiveWeightKg(s) > cur.maxWeightKg) {
         cur.maxWeightKg = effectiveWeightKg(s);
@@ -132,7 +145,7 @@ export function weeklyStats(sessions: WorkoutSession[]): WeeklyStat[] {
   const map = new Map<string, WeeklyStat>();
   for (const session of sessions) {
     if (session.status !== 'completed') continue;
-    const d = new Date(session.startedAt);
+    const d = sessionDate(session);
     const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate());
     const offset = (monday.getDay() + 6) % 7;
     monday.setDate(monday.getDate() - offset);
@@ -154,10 +167,10 @@ export function lastSetsForExercise(
 ): SetRecord[] {
   const sorted = [...sessions]
     .filter((s) => s.status === 'completed' && s.id !== excludeSessionId)
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    .sort((a, b) => sessionDate(b).getTime() - sessionDate(a).getTime());
   for (const session of sorted) {
     const sets = session.sets.filter((s) => s.exerciseSlug === exerciseSlug);
-    if (sets.length) return sets;
+    if (sets.length) return [...sets].sort((a, b) => a.setIndex - b.setIndex);
   }
   return [];
 }
@@ -182,10 +195,20 @@ export function propagateSetToRemaining(
   exerciseIndex: number,
   fromSetIndex: number,
   record: SetRecord,
+  doneSetIndexes: Set<number> = new Set(),
 ): TemplateExercise[] {
+  const from = plan[exerciseIndex]?.sets[fromSetIndex];
   return plan.map((e, i) => (i !== exerciseIndex ? e : {
     ...e,
-    sets: e.sets.map((s, j) => (j > fromSetIndex ? plannedFromRecord(s, record) : s)),
+    sets: e.sets.map((s, j) => {
+      if (j <= fromSetIndex || doneSetIndexes.has(j)) return s;
+      // 金字塔／遞減等逐組不同目標不覆蓋；目標相同或空白才套入實際值
+      const sameTarget = from != null
+        && s.targetWeightKg === from.targetWeightKg
+        && s.targetWeightLeftKg === from.targetWeightLeftKg
+        && s.targetWeightRightKg === from.targetWeightRightKg;
+      return sameTarget ? plannedFromRecord(s, record) : s;
+    }),
   }));
 }
 
@@ -209,7 +232,8 @@ export function prefillPlanFromHistory(
 
 export function sessionDurationMin(s: WorkoutSession): number {
   if (!s.endedAt) return 0;
-  return Math.max(0, Math.round((new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime()) / 60000));
+  return Math.max(0, Math.round(
+    (new Date(s.endedAt).getTime() - sessionDate(s).getTime()) / 60000));
 }
 
 /** 同步至核心運算運動分頁的彙總列（Muse 端依此寫入 Sheets）。 */
@@ -221,7 +245,7 @@ export function summaryRow(s: WorkoutSession): {
   sourceId: string;
 } {
   return {
-    date: s.startedAt.slice(0, 10),
+    date: sessionDateStr(s),
     content: `${s.title} ${s.titleZh}(${s.sets.length}組)`,
     met: 5.0,
     hours: Math.round((sessionDurationMin(s) / 60) * 100) / 100,
