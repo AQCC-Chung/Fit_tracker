@@ -149,6 +149,7 @@ export async function syncScheduleToSupabase(
           status: s.status,
           updated_at: new Date().toISOString(),
         })),
+        { onConflict: 'user_id,id' },
       );
       if (error) throw error;
     }
@@ -205,7 +206,7 @@ export async function flushSyncQueue(): Promise<string[]> {
           optional: false,
           status: s.status === 'completed' ? 'completed' : 'planned',
           updated_at: new Date().toISOString(),
-        });
+        }, { onConflict: 'user_id,id' });
         if (schedError) throw schedError;
       }
       const { error: sessionError } = await supabase.from('sessions').upsert({
