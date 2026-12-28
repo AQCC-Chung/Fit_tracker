@@ -25,6 +25,30 @@ const App: React.FC = () => {
   const [notice, setNotice] = useState('');
   const [pendingImport, setPendingImport] = useState<ParsedBackup | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [updateReady, setUpdateReady] = useState(false);
+
+  // 新版偵測：iOS 主畫面 App 會快取 index.html，重新整理不一定拿到新版。
+  // 比對線上 index.html 的 bundle hash 與目前載入的，不同就提示更新。
+  useEffect(() => {
+    let lastCheck = 0;
+    const check = async () => {
+      if (Date.now() - lastCheck < 5 * 60 * 1000) return;
+      lastCheck = Date.now();
+      try {
+        const current = document.querySelector('script[src*="assets/index-"]')
+          ?.getAttribute('src')?.match(/assets\/index-[^"]+\.js/)?.[0];
+        if (!current) return;
+        const res = await fetch(`index.html?t=${Date.now()}`, { cache: 'no-store' });
+        const html = await res.text();
+        const latest = html.match(/assets\/index-[^"]+\.js/)?.[0];
+        if (latest && latest !== current) setUpdateReady(true);
+      } catch { /* 離線略過 */ }
+    };
+    void check();
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
   const today = todayStr();
 
   // 累積時間：引導訓練第一筆紀錄起算、每秒更新；
@@ -122,6 +146,13 @@ const App: React.FC = () => {
       <main className="max-w-xl mx-auto w-full px-4 pt-4">
         <GuidedWorkout onOpenSettings={() => setShowSettings(true)} />
       </main>
+
+      {updateReady && (
+        <button onClick={() => window.location.reload()}
+          className="ft-accent fixed left-1/2 top-[calc(16px+env(safe-area-inset-top))] z-[140] w-[min(92vw,26rem)] -translate-x-1/2 rounded-full px-5 py-3 text-sm font-extrabold shadow-2xl">
+          有新版 FitTracker，點此更新（訓練紀錄不受影響）
+        </button>
+      )}
 
       {notice && (
         <button onClick={() => setNotice('')}
