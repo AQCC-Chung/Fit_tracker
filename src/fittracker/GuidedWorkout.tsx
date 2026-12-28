@@ -38,7 +38,8 @@ import {
 import { loadGeneratedTemplates } from './generator';
 import { nextCursorAfterSet } from './superset';
 import {
-  displayToKg, fmtWeight, kgToDisplay, loadUnit, prefillWeight, type WeightUnit,
+  convertInputValue, displayToKg, fmtWeight, kgToDisplay, loadUnit, prefillWeight,
+  type WeightUnit,
 } from './units';
 
 type Tab = 'today' | 'history' | 'progress';
@@ -135,8 +136,20 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     { sessionId: string; setId: string; weight: string; reps: string } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [unit, setUnit] = useState<WeightUnit>(() => loadUnit());
+  // 單次輸入單位：預設跟隨全域，某器材用磅時就地切換，不改全域設定
+  const [inputUnit, setInputUnit] = useState<WeightUnit>(() => loadUnit());
+  const switchInputUnit = (next: WeightUnit) => {
+    if (next === inputUnit) return;
+    setInput((prev) => ({
+      ...prev,
+      weight: convertInputValue(prev.weight, inputUnit, next),
+      left: convertInputValue(prev.left, inputUnit, next),
+      right: convertInputValue(prev.right, inputUnit, next),
+    }));
+    setInputUnit(next);
+  };
   useEffect(() => {
-    const onUnit = () => setUnit(loadUnit());
+    const onUnit = () => { setUnit(loadUnit()); setInputUnit(loadUnit()); };
     window.addEventListener('ft2-unit-change', onUnit);
     return () => window.removeEventListener('ft2-unit-change', onUnit);
   }, []);
@@ -484,17 +497,17 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       ? (existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? '')
       : '';
     setInput({
-      weight: prefillWeight(existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg, unit),
+      weight: prefillWeight(existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg, inputUnit),
       left: prefillWeight(existing?.weightLeftKg ?? curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg
-        ?? (pairFallback === '' ? null : Number(pairFallback)), unit),
+        ?? (pairFallback === '' ? null : Number(pairFallback)), inputUnit),
       right: prefillWeight(existing?.weightRightKg ?? curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg
-        ?? (pairFallback === '' ? null : Number(pairFallback)), unit),
+        ?? (pairFallback === '' ? null : Number(pairFallback)), inputUnit),
       reps: String(existing?.reps ?? curPlanned?.targetReps ?? lastSet?.reps ?? ''),
       rpe: '',
       setType: 'normal',
       notes: '',
     });
-  }, [inputKey, active, curExercise, curPlanned, lastSet, unit]);
+  }, [inputKey, active, curExercise, curPlanned, lastSet]);
 
   const completeSet = () => {
     if (!active || !curExercise) return;
@@ -528,9 +541,9 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       exerciseNameZh: curExercise.nameZh,
       exerciseNameEn: curExercise.nameEn,
       setIndex: active.cursorSet,
-      weightKg: isPair ? null : (input.weight === '' ? null : displayToKg(Number(input.weight), unit)),
-      weightLeftKg: isPair && input.left !== '' ? displayToKg(Number(input.left), unit) : null,
-      weightRightKg: isPair && input.right !== '' ? displayToKg(Number(input.right), unit) : null,
+      weightKg: isPair ? null : (input.weight === '' ? null : displayToKg(Number(input.weight), inputUnit)),
+      weightLeftKg: isPair && input.left !== '' ? displayToKg(Number(input.left), inputUnit) : null,
+      weightRightKg: isPair && input.right !== '' ? displayToKg(Number(input.right), inputUnit) : null,
       reps: input.reps === '' ? null : Number(input.reps),
       durationSec: curPlanned?.targetDurationSec ?? null,
       rpe: input.rpe === '' ? null : Number(input.rpe),
@@ -1254,24 +1267,34 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
           )}
 
           <div className="rounded-2xl ft-card-bg border ft-border p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
             <p className="font-extrabold ft-text">
               第 {active.cursorSet + 1}／{curExercise.sets.length} 組
               {curPlanned?.targetReps != null && <span className="ft-sub">｜目標 {curPlanned.targetReps} 下</span>}
               {lastSet && <span className="ft-sub">｜上次 {fmtWeight(effectiveWeightKg(lastSet), unit)}×{lastSet.reps ?? '-'}</span>}
             </p>
+            <div className="flex shrink-0 rounded-full ft-muted-bg p-0.5" role="group" aria-label="本組輸入單位">
+              {(['kg', 'lb'] as WeightUnit[]).map((u) => (
+                <button key={u} onClick={() => switchInputUnit(u)} aria-pressed={inputUnit === u}
+                  className={`rounded-full px-3 py-1 text-xs font-extrabold ${inputUnit === u ? 'ft-accent' : 'ft-sub'}`}>
+                  {u}
+                </button>
+              ))}
+            </div>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               {isDumbbellPairSlug(curExercise.exerciseSlug) || curPlanned?.targetWeightLeftKg != null ? (
                 <>
-                  {numField(`左手 ${unit}`, input.left, (v) => setInput((prev) => ({ ...prev, left: v })))}
-                  {numField(`右手 ${unit}`, input.right, (v) => setInput((prev) => ({ ...prev, right: v })))}
+                  {numField(`左手 ${inputUnit}`, input.left, (v) => setInput((prev) => ({ ...prev, left: v })))}
+                  {numField(`右手 ${inputUnit}`, input.right, (v) => setInput((prev) => ({ ...prev, right: v })))}
                 </>
               ) : (
                 numField(
                   weightModeForSlug(curExercise.exerciseSlug) === 'assisted'
-                    ? `輔助重量 ${unit}`
+                    ? `輔助重量 ${inputUnit}`
                     : weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight'
-                      ? `額外負重 ${unit}`
-                      : `重量 ${unit}`,
+                      ? `額外負重 ${inputUnit}`
+                      : `重量 ${inputUnit}`,
                   input.weight,
                   (v) => setInput((prev) => ({ ...prev, weight: v })),
                 )

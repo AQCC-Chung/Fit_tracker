@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayToKg, fmtWeight, kgToDisplay, prefillWeight } from './units';
+import { convertInputValue, displayToKg, fmtWeight, kgToDisplay, prefillWeight } from './units';
 
 describe('units kg/lb 換算', () => {
   it('kg 模式恆等', () => {
@@ -48,5 +48,19 @@ describe('units kg/lb 換算', () => {
     expect(prefillWeight(60, 'kg')).toBe('60');
     expect(prefillWeight(60, 'lb')).toBe('132.3');
     expect(prefillWeight(0, 'lb')).toBe('0');
+  });
+  it('單次切換：已輸入值即時換算且來回穩定', () => {
+    expect(convertInputValue('', 'kg', 'lb')).toBe('');
+    expect(convertInputValue('20', 'kg', 'kg')).toBe('20');
+    expect(convertInputValue('20', 'kg', 'lb')).toBe('44.1');
+    expect(convertInputValue('44.1', 'lb', 'kg')).toBe('20');
+    expect(convertInputValue('135', 'lb', 'kg')).toBe('61.2');
+    expect(convertInputValue('61.2', 'kg', 'lb')).toBe('134.9');
+    for (const lb of [10, 25, 45, 95, 135, 225]) {
+      const kgText = convertInputValue(String(lb), 'lb', 'kg');
+      const back = convertInputValue(kgText, 'kg', 'lb');
+      expect(Math.abs(Number(back) - lb)).toBeLessThanOrEqual(0.2);
+    }
+    expect(convertInputValue('abc', 'kg', 'lb')).toBe('abc');
   });
 });

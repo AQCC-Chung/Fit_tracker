@@ -40,3 +40,12 @@ export function fmtWeight(kg: number, unit: WeightUnit): string {
 export function prefillWeight(kg: number | null | undefined, unit: WeightUnit): string {
   return kg == null ? '' : String(kgToDisplay(kg, unit));
 }
+
+/** 單次輸入單位切換：已輸入值在 kg/lb 間換算（空字串維持空）。 */
+export function convertInputValue(value: string, from: WeightUnit, to: WeightUnit): string {
+  if (value === '' || from === to) return value;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  const kg = displayToKg(n, from);
+  return String(to === 'lb' ? kgToDisplay(kg, 'lb') : round(kg, 1));
+}
