@@ -44,6 +44,18 @@ function consumeSetupLink(): void {
 }
 consumeSetupLink();
 
+// 邀請／重設密碼連結：hash 帶 type=invite|recovery 與一次性 token，
+// supabase-js 會自動建立 session 並清掉 hash；先記下類型，
+// 前端據此顯示「設定密碼」，否則受邀者登入一次後沒有密碼可用。
+export const pendingPasswordSetup: boolean = (() => {
+  try {
+    const type = new URLSearchParams(window.location.hash.slice(1)).get('type');
+    return type === 'invite' || type === 'recovery';
+  } catch {
+    return false;
+  }
+})();
+
 export function getBackendConfig(): BackendConfig | null {
   try {
     const url = localStorage.getItem(URL_KEY);

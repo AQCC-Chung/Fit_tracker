@@ -21,7 +21,7 @@ import {
   scheduleExclusionKeys, skipScheduledSession,
 } from './schedule';
 import ScheduleEditorModal from './ScheduleEditorModal';
-import { getSupabase, isSupabaseConfigured } from './supabaseClient';
+import { getSupabase, isSupabaseConfigured, pendingPasswordSetup } from './supabaseClient';
 import { loadEffectsEnabled } from './effects';
 import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
 import {
@@ -120,6 +120,8 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [authForm, setAuthForm] = useState({ email: '', password: '' });
+  const [needPasswordSetup, setNeedPasswordSetup] = useState(pendingPasswordSetup);
+  const [newPassword, setNewPassword] = useState('');
   const [authMsg, setAuthMsg] = useState('');
   const [restLeft, setRestLeft] = useState<number | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
@@ -759,6 +761,17 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     setAuthMsg(error ? `登入失敗：${error.message}` : '登入成功');
   };
 
+  const setupPassword = async () => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    if (newPassword.length < 6) { setAuthMsg('密碼至少 6 碼'); return; }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) { setAuthMsg(`設定密碼失敗：${error.message}`); return; }
+    setNeedPasswordSetup(false);
+    setNewPassword('');
+    setAuthMsg('密碼設定完成，之後用 email＋密碼登入即可。接著到設定頁「問卷產生課表」建立你的課表。');
+  };
+
   const signUp = async () => {
     const supabase = getSupabase();
     if (!supabase) return;
@@ -857,6 +870,20 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
           className="ft-toast ft-hero pointer-events-none fixed left-1/2 top-[calc(16px+env(safe-area-inset-top))] z-[80] w-[min(92vw,26rem)] -translate-x-1/2 rounded-3xl px-5 py-4 text-left shadow-2xl">
           <p className="font-extrabold ft-success-text">{toast.title}</p>
           <p className="mt-1 text-sm font-bold opacity-80">{toast.body}</p>
+        </div>
+      )}
+      {needPasswordSetup && (
+        <div className="rounded-2xl ft-card-bg p-4 shadow-sm border ft-border text-sm space-y-2">
+          <p className="font-extrabold ft-text">歡迎加入 FitTracker，請先設定你的密碼</p>
+          <p className="text-xs font-bold ft-sub">設定完成後，之後用 email＋密碼登入即可，不需再註冊。</p>
+          <div className="flex gap-2 flex-wrap">
+            <input type="password" placeholder="設定密碼（至少 6 碼）" value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="rounded-xl border ft-border px-3 py-2" />
+            <button onClick={() => void setupPassword()}
+              className="rounded-xl ft-accent px-4 py-2 font-extrabold">設定密碼</button>
+          </div>
+          {authMsg && <p className="text-xs font-bold ft-sub">{authMsg}</p>}
         </div>
       )}
       {/* 同步與登入狀態 */}
