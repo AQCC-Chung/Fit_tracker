@@ -21,6 +21,7 @@ import {
   scheduleExclusionKeys, skipScheduledSession,
 } from './schedule';
 import ScheduleEditorModal from './ScheduleEditorModal';
+import QuestionnaireModal from './QuestionnaireModal';
 import { getSupabase, isSupabaseConfigured, pendingPasswordSetup } from './supabaseClient';
 import { loadEffectsEnabled } from './effects';
 import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
@@ -121,6 +122,13 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [authForm, setAuthForm] = useState({ email: '', password: '' });
   const [needPasswordSetup, setNeedPasswordSetup] = useState(pendingPasswordSetup);
+  const [showQuestionnaire, setShowQuestionnaire] = useState(false);
+  const [onboardDismissed, setOnboardDismissed] = useState(
+    () => localStorage.getItem('ft2_onboard_dismissed') === '1');
+  const [installDismissed, setInstallDismissed] = useState(
+    () => localStorage.getItem('ft2_install_dismissed') === '1');
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+    || (navigator as { standalone?: boolean }).standalone === true;
   const [newPassword, setNewPassword] = useState('');
   const [authMsg, setAuthMsg] = useState('');
   const [restLeft, setRestLeft] = useState<number | null>(null);
@@ -154,6 +162,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
 
   // 排程自動產生未來 4 週（規格第 4 段）
   useEffect(() => {
+    if (!loadSessions().length && !loadGeneratedTemplates() && !loadSchedule().length) return;
     setSchedule((prev) => {
       const keys = scheduleExclusionKeys(prev);
       const profile = loadProfile();
@@ -761,6 +770,26 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     setAuthMsg(error ? `登入失敗：${error.message}` : '登入成功');
   };
 
+  const signOut = async () => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setUserEmail(null);
+    setAuthMsg('已登出。本機紀錄保留，重新登入後繼續同步。');
+  };
+
+  const forgotPassword = async () => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    if (!authForm.email.trim()) { setAuthMsg('先輸入 email，再按忘記密碼'); return; }
+    const { error } = await supabase.auth.resetPasswordForEmail(authForm.email.trim(), {
+      redirectTo: window.location.origin + window.location.pathname,
+    });
+    setAuthMsg(error
+      ? `寄送失敗：${error.message}`
+      : '重設密碼信已寄出，點信中連結回來設定新密碼');
+  };
+
   const setupPassword = async () => {
     const supabase = getSupabase();
     if (!supabase) return;
@@ -872,6 +901,36 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
           <p className="mt-1 text-sm font-bold opacity-80">{toast.body}</p>
         </div>
       )}
+      {completed.length === 0 && !loadGeneratedTemplates() && !onboardDismissed && (
+        <div className="rounded-2xl ft-card-bg p-4 shadow-sm border ft-border text-sm space-y-2">
+          <p className="font-extrabold ft-text">第一次使用？先產生你的課表</p>
+          <p className="text-xs font-bold ft-sub">
+            回答目標、天數、器材與傷病問題，系統依你的條件產生課表與排程。
+            在此之前畫面上的課表只是範例。
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => setShowQuestionnaire(true)}
+              className="rounded-xl ft-accent px-4 py-2 font-extrabold">開始問卷</button>
+            <button onClick={() => {
+              localStorage.setItem('ft2_onboard_dismissed', '1');
+              setOnboardDismissed(true);
+            }} className="rounded-xl ft-muted-bg px-4 py-2 font-extrabold ft-text">先逛逛</button>
+          </div>
+        </div>
+      )}
+      {!isStandalone && !installDismissed && (
+        <div className="rounded-2xl ft-card-bg p-4 shadow-sm border ft-border text-sm space-y-2">
+          <p className="font-extrabold ft-text">把 FitTracker 加到主畫面</p>
+          <p className="text-xs font-bold ft-sub">
+            iPhone：Safari 分享按鈕 →「加入主畫面」；Android：瀏覽器選單 →「安裝應用程式」。
+            加到主畫面後像 App 一樣全螢幕開啟，登入狀態也與瀏覽器分開保存。
+          </p>
+          <button onClick={() => {
+            localStorage.setItem('ft2_install_dismissed', '1');
+            setInstallDismissed(true);
+          }} className="rounded-xl ft-muted-bg px-4 py-2 font-extrabold ft-text">知道了</button>
+        </div>
+      )}
       {needPasswordSetup && (
         <div className="rounded-2xl ft-card-bg p-4 shadow-sm border ft-border text-sm space-y-2">
           <p className="font-extrabold ft-text">歡迎加入 FitTracker，請先設定你的密碼</p>
@@ -897,6 +956,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
           <p className="font-bold ft-sub">
             已登入 {userEmail}｜待同步 {queueCount} 筆
             <button className="ml-3 ft-accent-text underline" onClick={() => void tryFlush()}>立即同步</button>
+            <button className="ml-3 ft-accent-text underline" onClick={() => void signOut()}>登出</button>
           </p>
         ) : (
           <div className="space-y-2">
@@ -910,6 +970,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                 className="rounded-xl border ft-border px-3 py-2" />
               <button onClick={signIn} className="rounded-xl ft-accent px-4 py-2 font-extrabold">登入</button>
               <button onClick={signUp} className="rounded-xl ft-muted-bg px-4 py-2 font-extrabold ft-text">註冊</button>
+              <button onClick={() => void forgotPassword()} className="rounded-xl px-2 py-2 font-extrabold ft-accent-text underline">忘記密碼</button>
             </div>
             {authMsg && <p className="text-xs font-bold ft-sub">{authMsg}</p>}
           </div>
@@ -1366,6 +1427,9 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             </div>
           </div>
         </div>
+      )}
+      {showQuestionnaire && (
+        <QuestionnaireModal onClose={() => setShowQuestionnaire(false)} />
       )}
       {scheduleEditorOpen && (
         <ScheduleEditorModal
