@@ -748,6 +748,22 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     setEditingSet(null);
   };
 
+  const deleteSet = (sessionId: string, setId: string) => {
+    let updated: WorkoutSession | null = null;
+    const next = sessions.map((sess) => {
+      if (sess.id !== sessionId) return sess;
+      updated = { ...sess, syncedAt: null, sets: sess.sets.filter((r) => r.id !== setId) };
+      return updated;
+    });
+    persist(next);
+    if (updated) {
+      queueSessionSync(updated);
+      setQueueCount(loadQueue().length);
+      void tryFlush();
+    }
+    setEditingSet(null);
+  };
+
   // 閒置自動結束：最後一筆紀錄後 30 分鐘無新增 → 結束時間定為最後一筆 +5 分鐘。
   // 開頁、回到前景與每 15 秒檢查一次（鎖屏期間計時器凍結，回到畫面立即補判定）。
   useEffect(() => {
@@ -1448,41 +1464,68 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                   </span>
                 </p>
               </button>
-              {historyOpenId === s.id && (
-                <div className="mt-2 space-y-1">
-                  <ul className="space-y-1 text-sm font-bold ft-sub">
-                    {s.sets.map((r) => (
-                      <li key={r.id} className="flex items-center justify-between gap-2">
-                        <span>
-                          {r.exerciseNameZh} 第{r.setIndex + 1}組：
-                          {fmtWeight(effectiveWeightKg(r), unit)} × {r.reps ?? '-'}
-                          {r.setType !== 'normal' && `（${SET_TYPE_LABEL[r.setType]}）`}
-                          {r.rpe != null && ` RPE ${r.rpe}`}
-                        </span>
-                        <button className="shrink-0 text-xs ft-accent-text underline"
-                          onClick={() => setEditingSet({
-                            sessionId: s.id, setId: r.id,
-                            weight: prefillWeight(effectiveWeightKg(r), unit), reps: String(r.reps ?? ''),
-                          })}>更正</button>
-                      </li>
-                    ))}
-                  </ul>
-                  {editingSet?.sessionId === s.id && (
-                    <div className="flex gap-2 pt-1">
-                      <input type="number" inputMode="decimal" aria-label={`更正重量 ${unit}`}
-                        value={editingSet.weight}
-                        onChange={(e) => setEditingSet({ ...editingSet, weight: e.target.value })}
-                        className="w-24 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
-                      <input type="number" inputMode="numeric" aria-label="更正次數"
-                        value={editingSet.reps}
-                        onChange={(e) => setEditingSet({ ...editingSet, reps: e.target.value })}
-                        className="w-20 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
-                      <button onClick={saveSetEdit}
-                        className="rounded-xl ft-accent px-3 py-2 text-sm font-extrabold">儲存更正</button>
-                      <button onClick={() => setEditingSet(null)}
-                        className="rounded-xl ft-muted-bg px-3 py-2 text-sm font-extrabold ft-text">取消</button>
+              {historyOpenId === s.id && (() => {
+                // 依動作分組（首次出現順序），組內依組序；超級組交錯紀錄不再散列
+                const groups: { name: string; sets: typeof s.sets }[] = [];
+                for (const r of s.sets) {
+                  const g = groups.find((x) => x.name === r.exerciseNameZh);
+                  if (g) g.sets.push(r);
+                  else groups.push({ name: r.exerciseNameZh, sets: [r] });
+                }
+                for (const g of groups) g.sets.sort((a, b) => a.setIndex - b.setIndex);
+                return (
+                <div className="mt-3 space-y-3">
+                  {groups.map((g) => (
+                    <div key={g.name}>
+                      <p className="text-sm font-extrabold ft-text">{g.name}</p>
+                      <ul className="mt-1 space-y-1">
+                        {g.sets.map((r) => (
+                          <li key={r.id}>
+                            <button
+                              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-bold ${
+                                editingSet?.setId === r.id ? 'ft-accent-soft ft-accent-text' : 'ft-bg ft-sub'}`}
+                              onClick={() => setEditingSet(editingSet?.setId === r.id ? null : {
+                                sessionId: s.id, setId: r.id,
+                                weight: prefillWeight(effectiveWeightKg(r), unit),
+                                reps: String(r.reps ?? ''),
+                              })}>
+                              <span>第 {r.setIndex + 1} 組</span>
+                              <span>
+                                {fmtWeight(effectiveWeightKg(r), unit)} × {r.reps ?? '-'}
+                                {r.setType !== 'normal' && `（${SET_TYPE_LABEL[r.setType]}）`}
+                                {r.rpe != null && ` RPE ${r.rpe}`}
+                                <span className="ml-2 text-xs opacity-60">更正</span>
+                              </span>
+                            </button>
+                            {editingSet?.setId === r.id && (
+                              <div className="mt-1 flex items-end gap-2 px-1">
+                                <label className="space-y-1">
+                                  <span className="block text-[11px] font-extrabold ft-sub">重量 {unit}</span>
+                                  <input type="number" inputMode="decimal" aria-label={`更正重量 ${unit}`}
+                                    value={editingSet.weight}
+                                    onChange={(e) => setEditingSet({ ...editingSet, weight: e.target.value })}
+                                    className="w-24 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="block text-[11px] font-extrabold ft-sub">次數</span>
+                                  <input type="number" inputMode="numeric" aria-label="更正次數"
+                                    value={editingSet.reps}
+                                    onChange={(e) => setEditingSet({ ...editingSet, reps: e.target.value })}
+                                    className="w-20 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
+                                </label>
+                                <button onClick={saveSetEdit}
+                                  className="rounded-xl ft-accent px-3 py-2 text-sm font-extrabold">儲存</button>
+                                <button onClick={() => deleteSet(s.id, r.id)}
+                                  className="rounded-xl bg-red-600 px-3 py-2 text-sm font-extrabold text-white">刪此組</button>
+                                <button onClick={() => setEditingSet(null)}
+                                  className="rounded-xl ft-muted-bg px-3 py-2 text-sm font-extrabold ft-text">取消</button>
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                  )}
+                  ))}
                   {confirmDeleteId === s.id ? (
                     <div className="flex gap-2 pt-1">
                       <button onClick={() => void deleteHistorySession(s.id)}
@@ -1497,7 +1540,8 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                       className="pt-1 text-xs font-extrabold text-red-600 underline">刪除整場紀錄</button>
                   )}
                 </div>
-              )}
+                );
+              })()}
             </div>
           ))}
         </div>
