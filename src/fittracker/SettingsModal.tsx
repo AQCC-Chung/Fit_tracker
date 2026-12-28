@@ -60,6 +60,9 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   const [showRpe, setShowRpe] = useState<boolean>(() => loadShowRpe());
   const [autoFinishMin, setAutoFinishMin] = useState<number>(() => loadAutoFinishMin());
   const [syncEmail, setSyncEmail] = useState<string | null>(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteMsg, setInviteMsg] = useState('');
+  const [inviting, setInviting] = useState(false);
   const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
   const [syncMsg, setSyncMsg] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -143,6 +146,33 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
         : `仍有 ${remaining} 筆待同步（可能未登入或離線）`,
     );
     setSyncing(false);
+  };
+
+  const handleInvite = async () => {
+    const supabase = getSupabase();
+    if (!supabase) { setInviteMsg('尚未連接後端'); return; }
+    setInviting(true);
+    setInviteMsg('');
+    try {
+      const { data, error } = await supabase.functions.invoke('invite-user', {
+        body: { email: inviteEmail.trim() },
+      });
+      if (error) {
+        // Edge Function 回的中文錯誤訊息在 response body
+        let msg = '邀請失敗，請稍後再試';
+        try {
+          const body = await (error as { context?: Response }).context?.json();
+          if (body?.error) msg = body.error;
+        } catch { /* 維持預設訊息 */ }
+        setInviteMsg(msg);
+      } else {
+        setInviteMsg(`已寄出邀請信至 ${data?.email ?? inviteEmail.trim()}，對方點連結設密碼後即可登入`);
+        setInviteEmail('');
+      }
+    } catch {
+      setInviteMsg('邀請失敗（網路或函式未部署），請稍後再試');
+    }
+    setInviting(false);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -259,6 +289,31 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
               <span className="text-[11px] ft-accent-text">把待同步佇列送上 Supabase</span>
             </div>
           </button>
+        </div>
+
+        {/* Invite (owner only; function enforces) */}
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">邀請熟人</p>
+          <p className="text-[11px] ft-sub ml-1">
+            輸入對方 email 寄出邀請信，對方設密碼後登入即可使用自己的課表，資料彼此隔離。
+            此功能僅專案擁有者可用，不開放受邀者再邀請別人。
+          </p>
+          <input
+            type="email"
+            inputMode="email"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            placeholder="受邀者 email"
+            className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-xs font-bold ft-text focus:outline-none focus:ft-border-accent"
+          />
+          <button
+            onClick={() => void handleInvite()}
+            disabled={inviting || !inviteEmail.trim()}
+            className="w-full p-3 ft-accent rounded-2xl text-xs font-extrabold disabled:opacity-50"
+          >
+            {inviting ? '寄送中...' : '寄出邀請'}
+          </button>
+          {inviteMsg && <p className="text-[11px] font-extrabold ft-accent-text ml-1">{inviteMsg}</p>}
         </div>
 
         {/* Profile (parameterized) */}
