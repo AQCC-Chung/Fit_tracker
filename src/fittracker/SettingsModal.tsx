@@ -62,6 +62,20 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   const [syncEmail, setSyncEmail] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [deleteAccountMsg, setDeleteAccountMsg] = useState('');
+  const deleteAccount = async () => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    const { data, error } = await supabase.functions.invoke('delete-account');
+    if (error || data?.error) {
+      setDeleteAccountMsg(data?.error ?? '刪除失敗，請稍後再試');
+      return;
+    }
+    await supabase.auth.signOut();
+    localStorage.clear();
+    window.location.reload();
+  };
   const [inviteMsg, setInviteMsg] = useState('');
   const [inviting, setInviting] = useState(false);
   const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
@@ -505,6 +519,32 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
             </div>
           )}
         </div>
+
+        {syncEmail && syncEmail !== 'aqwezc12@gmail.com' && (
+          <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+            <p className="text-[11px] font-extrabold text-red-600 uppercase tracking-widest ml-1">刪除帳號</p>
+            <p className="text-[11px] ft-sub ml-1">
+              刪除你的帳號與全部雲端資料（訓練紀錄、課表、排程），無法復原。
+              本機資料也會一併清除。
+            </p>
+            {confirmDeleteAccount ? (
+              <div className="flex gap-2">
+                <button onClick={() => void deleteAccount()}
+                  className="rounded-xl bg-red-600 px-4 py-2 text-sm font-extrabold text-white">
+                  確定刪除我的帳號
+                </button>
+                <button onClick={() => setConfirmDeleteAccount(false)}
+                  className="rounded-xl ft-muted-bg px-4 py-2 text-sm font-extrabold ft-text">取消</button>
+              </div>
+            ) : (
+              <button onClick={() => setConfirmDeleteAccount(true)}
+                className="text-sm font-extrabold text-red-600 underline">刪除我的帳號…</button>
+            )}
+            {deleteAccountMsg && (
+              <p className="text-[11px] font-extrabold text-red-600 ml-1">{deleteAccountMsg}</p>
+            )}
+          </div>
+        )}
 
       </div>
       {showQuestionnaire && (

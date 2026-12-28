@@ -131,6 +131,36 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const [editingSet, setEditingSet] = useState<
     { sessionId: string; setId: string; weight: string; reps: string } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [bodyWeights, setBodyWeights] = useState<{ date: string; kg: number }[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('ft2_body_weights') ?? '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  });
+  const [bodyWeightInput, setBodyWeightInput] = useState('');
+  const addBodyWeight = () => {
+    const kg = Number(bodyWeightInput);
+    if (!Number.isFinite(kg) || kg <= 0) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const next = [...bodyWeights.filter((w) => w.date !== today), { date: today, kg }]
+      .sort((a, b) => a.date.localeCompare(b.date));
+    setBodyWeights(next);
+    localStorage.setItem('ft2_body_weights', JSON.stringify(next));
+    setBodyWeightInput('');
+    // 同步個人檔案體重（本機＋雲端 profiles）
+    const profile = loadProfile();
+    saveProfile({ ...profile, bodyWeightKg: kg });
+    void (async () => {
+      try {
+        const supabase = getSupabase();
+        const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
+        if (supabase && data.user) {
+          await supabase.from('profiles').upsert(
+            { user_id: data.user.id, body_weight_kg: kg }, { onConflict: 'user_id' });
+        }
+      } catch { /* 本機已存 */ }
+    })();
+  };
   const [onboardDismissed, setOnboardDismissed] = useState(
     () => localStorage.getItem('ft2_onboard_dismissed') === '1');
   const [installDismissed, setInstallDismissed] = useState(
@@ -1176,6 +1206,9 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <p className="ft-hero-sub mt-2 text-right text-xs font-bold">{active.title}｜已完成 {active.sets.length} 組</p>
             <h3 className="mt-2 text-2xl font-extrabold tracking-tight">{curExercise.nameZh}</h3>
             <p className="ft-hero-sub text-xs">{curExercise.notesZh}</p>
+            <a className="ft-hero-sub text-xs font-extrabold underline underline-offset-2"
+              href={`https://www.youtube.com/results?search_query=${encodeURIComponent(curExercise.nameZh + ' 動作教學')}`}
+              target="_blank" rel="noreferrer">看動作教學 ↗</a>
             {curExercise.supersetGroup && (
               <p className="ft-hero-sub text-xs font-extrabold underline underline-offset-2">超級組 {curExercise.supersetGroup}｜第 {active.cursorSet + 1} 輪{supersetNext ? `｜${supersetNext}` : ''}</p>
             )}
@@ -1461,6 +1494,36 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
 
       {tab === 'progress' && (
         <div className="space-y-4">
+          <div className="rounded-2xl ft-card-bg border ft-border p-4">
+            <h3 className="font-extrabold ft-text mb-2">體重紀錄</h3>
+            <div className="flex gap-2">
+              <input type="number" inputMode="decimal" placeholder="今日體重 kg"
+                value={bodyWeightInput} onChange={(e) => setBodyWeightInput(e.target.value)}
+                className="flex-1 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
+              <button onClick={addBodyWeight}
+                className="rounded-xl ft-accent px-4 py-2 text-sm font-extrabold">記錄</button>
+            </div>
+            {bodyWeights.length === 0 ? (
+              <p className="mt-2 text-sm font-bold ft-sub">尚無體重紀錄</p>
+            ) : (
+              <p className="mt-2 text-sm font-bold ft-sub">
+                最新 {bodyWeights[bodyWeights.length - 1].kg}kg（{bodyWeights[bodyWeights.length - 1].date}）
+                {bodyWeights.length > 1 && (() => {
+                  const first = bodyWeights[0];
+                  const last = bodyWeights[bodyWeights.length - 1];
+                  const diff = Math.round((last.kg - first.kg) * 10) / 10;
+                  return `｜自 ${first.date} ${diff > 0 ? '+' : ''}${diff}kg`;
+                })()}
+              </p>
+            )}
+            {bodyWeights.length > 1 && (
+              <ul className="mt-1 space-y-0.5 text-xs font-bold ft-sub">
+                {[...bodyWeights].slice(-7).reverse().map((w) => (
+                  <li key={w.date}>{w.date}　{w.kg}kg</li>
+                ))}
+              </ul>
+            )}
+          </div>
           <div className="rounded-2xl ft-card-bg border ft-border p-4">
             <h3 className="font-extrabold ft-text mb-2">每動作趨勢</h3>
             {trendExercises.length === 0 ? (
