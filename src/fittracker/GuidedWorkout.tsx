@@ -240,7 +240,13 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   useEffect(() => {
     const supabase = getSupabase();
     if (!supabase) return;
+    let syncing = false;
     const syncBothWays = async () => {
+      if (syncing) return;
+      syncing = true;
+      try { await syncBothWaysInner(); } finally { syncing = false; }
+    };
+    const syncBothWaysInner = async () => {
       await tryFlush();
       const merged = await pullRemoteSessions(loadSessions());
       if (merged) setSessions(merged);

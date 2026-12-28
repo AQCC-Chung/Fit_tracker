@@ -36,8 +36,19 @@ const readArray = <T,>(key: string): T[] => {
   const v = read<unknown>(key, []);
   return Array.isArray(v) ? (v as T[]) : [];
 };
-export const loadSessions = (): WorkoutSession[] => readArray(KEYS.sessions);
-export const saveSessions = (s: WorkoutSession[]): void => write(KEYS.sessions, s);
+/** 同 id 去重，保留組數較多者（並行拉取競態曾把同一場複製多份進本機）。 */
+export function dedupeSessions(sessions: WorkoutSession[]): WorkoutSession[] {
+  const byId = new Map<string, WorkoutSession>();
+  for (const s of sessions) {
+    const prev = byId.get(s.id);
+    if (!prev || (s.sets?.length ?? 0) >= (prev.sets?.length ?? 0)) byId.set(s.id, s);
+  }
+  return [...byId.values()];
+}
+export const loadSessions = (): WorkoutSession[] =>
+  dedupeSessions(readArray<WorkoutSession>(KEYS.sessions).filter((s) => s && typeof s.id === 'string'));
+export const saveSessions = (s: WorkoutSession[]): void =>
+  write(KEYS.sessions, dedupeSessions(s));
 export const loadSchedule = (): ScheduledSession[] => readArray(KEYS.schedule);
 export const saveSchedule = (s: ScheduledSession[]): void => write(KEYS.schedule, s);
 export const loadQueue = (): SyncOp[] => readArray(KEYS.queue);
