@@ -61,6 +61,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   const [autoFinishMin, setAutoFinishMin] = useState<number>(() => loadAutoFinishMin());
   const [syncEmail, setSyncEmail] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [inviteMsg, setInviteMsg] = useState('');
   const [inviting, setInviting] = useState(false);
   const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
@@ -197,6 +198,52 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
           </button>
         </div>
 
+        {/* Profile (parameterized) */}
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">個人檔案</p>
+          <div className="grid grid-cols-3 gap-3">
+            {([
+              { label: '體重 (kg)', key: 'bodyWeightKg', step: '0.1' },
+              { label: '身高 (cm)', key: 'heightCm', step: '1' },
+              { label: '年齡 (y)', key: 'age', step: '1' },
+            ] as const).map((item) => (
+              <div key={item.key} className="space-y-1">
+                <label className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">{item.label}</label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step={item.step}
+                  value={profile[item.key] || ''}
+                  onChange={(e) => setProfile({ ...profile, [item.key]: Number(e.target.value) })}
+                  className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-sm font-extrabold ft-text focus:outline-none focus:ft-border-accent transition-all text-center"
+                />
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] ft-sub ml-1">
+            體重用於輔助引體與自體重動作的實際負荷計算；熱量計算以試算表公式為準。
+          </p>
+          <button
+            onClick={() => void handleSaveProfile()}
+            className="w-full p-3 ft-accent rounded-2xl text-xs font-extrabold"
+          >
+            儲存個人檔案
+          </button>
+          {profileMsg && <p className="text-[11px] font-extrabold ft-success-text ml-1">{profileMsg}</p>}
+          <button
+            onClick={() => setShowQuestionnaire(true)}
+            className="w-full flex items-center gap-3 p-4 ft-accent-soft rounded-2xl hover:ft-accent-soft transition-all"
+          >
+            <span className="text-lg">📋</span>
+            <div className="text-left">
+              <span className="text-xs font-extrabold ft-accent-text block">問卷產生課表</span>
+              <span className="text-[11px] ft-accent-text">
+                依目標／天數／器材／傷病產生課表，預覽後才套用
+              </span>
+            </div>
+          </button>
+        </div>
+
         {/* Guided Workout */}
         <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-4">
           <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">引導訓練</p>
@@ -272,7 +319,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
               {syncEmail ? `已登入：${syncEmail}` : '尚未登入 Supabase'}
             </p>
             <p className="text-[11px] ft-sub">
-              待同步 {queueCount} 筆。訓練完成後自動上傳，Muse 晚間排程記錄至核心運算。
+              待同步 {queueCount} 筆。訓練紀錄會自動上傳雲端，換裝置登入同一帳號即可接續。
             </p>
             {syncMsg && <p className="text-[11px] font-extrabold ft-accent-text">{syncMsg}</p>}
           </div>
@@ -292,6 +339,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
         </div>
 
         {/* Invite (owner only; function enforces) */}
+        {syncEmail === 'aqwezc12@gmail.com' && (
         <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
           <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">邀請熟人</p>
           <p className="text-[11px] ft-sub ml-1">
@@ -315,53 +363,55 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
           </button>
           {inviteMsg && <p className="text-[11px] font-extrabold ft-accent-text ml-1">{inviteMsg}</p>}
         </div>
+        )}
 
-        {/* Profile (parameterized) */}
+        {/* Data Section */}
         <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
-          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">個人檔案</p>
-          <div className="grid grid-cols-3 gap-3">
-            {([
-              { label: '體重 (kg)', key: 'bodyWeightKg', step: '0.1' },
-              { label: '身高 (cm)', key: 'heightCm', step: '1' },
-              { label: '年齡 (y)', key: 'age', step: '1' },
-            ] as const).map((item) => (
-              <div key={item.key} className="space-y-1">
-                <label className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">{item.label}</label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step={item.step}
-                  value={profile[item.key] || ''}
-                  onChange={(e) => setProfile({ ...profile, [item.key]: Number(e.target.value) })}
-                  className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-sm font-extrabold ft-text focus:outline-none focus:ft-border-accent transition-all text-center"
-                />
-              </div>
-            ))}
-          </div>
-          <p className="text-[11px] ft-sub ml-1">
-            體重用於輔助引體與自體重動作的實際負荷計算；熱量計算以試算表公式為準。
-          </p>
+          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">資料管理</p>
+
           <button
-            onClick={() => void handleSaveProfile()}
-            className="w-full p-3 ft-accent rounded-2xl text-xs font-extrabold"
-          >
-            儲存個人檔案
-          </button>
-          {profileMsg && <p className="text-[11px] font-extrabold ft-success-text ml-1">{profileMsg}</p>}
-          <button
-            onClick={() => setShowQuestionnaire(true)}
+            onClick={onDownload}
             className="w-full flex items-center gap-3 p-4 ft-accent-soft rounded-2xl hover:ft-accent-soft transition-all"
           >
-            <span className="text-lg">📋</span>
+            <span className="text-lg">📥</span>
             <div className="text-left">
-              <span className="text-xs font-extrabold ft-accent-text block">問卷產生課表</span>
-              <span className="text-[11px] ft-accent-text">
-                依目標／天數／器材／傷病產生課表，預覽後才套用
-              </span>
+              <span className="text-xs font-extrabold ft-accent-text block">下載備份檔</span>
+              <span className="text-[11px] ft-accent-text">匯出 JSON：本機訓練紀錄、排程與個人檔案</span>
             </div>
           </button>
+
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full flex items-center gap-3 p-4 bg-amber-50 rounded-2xl hover:bg-amber-100 transition-all"
+          >
+            <span className="text-lg">📤</span>
+            <div className="text-left">
+              <span className="text-xs font-extrabold text-amber-700 block">匯入資料</span>
+              <span className="text-[11px] text-amber-400">從 JSON 備份檔還原（舊版備份亦可）</span>
+            </div>
+          </button>
+          <input ref={fileInputRef} type="file" accept=".json" onChange={handleFileChange} className="hidden" />
         </div>
 
+        {/* Advanced: self-hosted backend */}
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <button
+            onClick={() => setShowAdvanced((v) => !v)}
+            aria-expanded={showAdvanced}
+            className="w-full flex items-center justify-between"
+          >
+            <span className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">
+              進階：自建後端
+            </span>
+            <span className="text-xs font-extrabold ft-sub">{showAdvanced ? '收起 ▲' : '展開 ▼'}</span>
+          </button>
+          {!showAdvanced && (
+            <p className="text-[11px] ft-sub ml-1">
+              使用預設後端或受邀加入者不需更動；想把資料存進自己的 Supabase 專案再展開。
+            </p>
+          )}
+          {showAdvanced && (
+            <div className="space-y-4">
         {/* Backend Connection (bring your own Supabase) */}
         <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
           <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">後端連線</p>
@@ -452,32 +502,8 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
           )}
         </div>
 
-        {/* Data Section */}
-        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
-          <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">資料管理</p>
-
-          <button
-            onClick={onDownload}
-            className="w-full flex items-center gap-3 p-4 ft-accent-soft rounded-2xl hover:ft-accent-soft transition-all"
-          >
-            <span className="text-lg">📥</span>
-            <div className="text-left">
-              <span className="text-xs font-extrabold ft-accent-text block">下載備份檔</span>
-              <span className="text-[11px] ft-accent-text">匯出 JSON：本機訓練紀錄、排程與個人檔案</span>
             </div>
-          </button>
-
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full flex items-center gap-3 p-4 bg-amber-50 rounded-2xl hover:bg-amber-100 transition-all"
-          >
-            <span className="text-lg">📤</span>
-            <div className="text-left">
-              <span className="text-xs font-extrabold text-amber-700 block">匯入資料</span>
-              <span className="text-[11px] text-amber-400">從 JSON 備份檔還原（舊版備份亦可）</span>
-            </div>
-          </button>
-          <input ref={fileInputRef} type="file" accept=".json" onChange={handleFileChange} className="hidden" />
+          )}
         </div>
 
       </div>
