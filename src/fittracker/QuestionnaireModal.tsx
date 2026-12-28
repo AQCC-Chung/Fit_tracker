@@ -9,6 +9,7 @@ import {
 } from './profile';
 import { loadSchedule, saveSchedule } from './store';
 import { getSupabase } from './supabaseClient';
+import { displayToKg, kgToDisplay, loadUnit } from './units';
 
 /**
  * 問卷產生課表：填答 → 預覽 → 按「套用課表」才寫入。
@@ -181,6 +182,8 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [weekdays, setWeekdays] = useState<number[]>(() =>
     loadProfile().trainingDays.map((d) => d.weekday));
   const [preview, setPreview] = useState<GeneratedPlan | null>(null);
+  const unit = loadUnit();
+  const [bodyWeightText, setBodyWeightText] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [applying, setApplying] = useState(false);
   const [celebrating, setCelebrating] = useState(0);
@@ -306,7 +309,7 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <Section title="體態（預填個人檔案）">
           <div className="grid grid-cols-4 gap-2">
             {([
-              { label: '體重 kg', key: 'bodyWeightKg' },
+              { label: `體重 ${unit}`, key: 'bodyWeightKg' },
               { label: '身高 cm', key: 'heightCm' },
               { label: '年齡', key: 'age' },
             ] as const).map((item) => (
@@ -315,8 +318,17 @@ const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <input
                   type="number"
                   inputMode="decimal"
-                  value={form[item.key] || ''}
-                  onChange={(e) => update({ [item.key]: Number(e.target.value) })}
+                  value={item.key === 'bodyWeightKg'
+                    ? (bodyWeightText ?? (form.bodyWeightKg ? String(kgToDisplay(form.bodyWeightKg, unit)) : ''))
+                    : (form[item.key] || '')}
+                  onChange={(e) => {
+                    if (item.key === 'bodyWeightKg') {
+                      setBodyWeightText(e.target.value);
+                      update({ bodyWeightKg: displayToKg(Number(e.target.value) || 0, unit) });
+                    } else {
+                      update({ [item.key]: Number(e.target.value) });
+                    }
+                  }}
                   className="w-full ft-card-bg border-2 ft-border p-2 rounded-xl text-sm font-extrabold ft-text text-center focus:outline-none focus:ft-border-accent"
                 />
               </label>

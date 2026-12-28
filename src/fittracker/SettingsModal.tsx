@@ -16,6 +16,7 @@ import {
   backendSetupLink, clearBackendConfig, getBackendConfig, saveBackendConfig,
 } from './supabaseClient';
 import QuestionnaireModal from './QuestionnaireModal';
+import { displayToKg, kgToDisplay, loadUnit, saveUnit, type WeightUnit } from './units';
 // 一鍵建置 SQL 唯一來源為 supabase/setup.sql，build 時以 ?raw 內嵌，
 // 前端複製到的永遠與 repo 同一份，不另存副本避免漂移。
 import setupSql from '../../supabase/setup.sql?raw';
@@ -63,6 +64,8 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   const [inviteEmail, setInviteEmail] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [unit, setUnitState] = useState<WeightUnit>(() => loadUnit());
+  const [bodyWeightText, setBodyWeightText] = useState<string | null>(null);
   const [deleteAccountMsg, setDeleteAccountMsg] = useState('');
   const deleteAccount = async () => {
     const supabase = getSupabase();
@@ -217,7 +220,7 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
           <p className="text-[11px] font-extrabold ft-accent-text uppercase tracking-widest ml-1">個人檔案</p>
           <div className="grid grid-cols-3 gap-3">
             {([
-              { label: '體重 (kg)', key: 'bodyWeightKg', step: '0.1' },
+              { label: `體重 (${unit})`, key: 'bodyWeightKg', step: '0.1' },
               { label: '身高 (cm)', key: 'heightCm', step: '1' },
               { label: '年齡 (y)', key: 'age', step: '1' },
             ] as const).map((item) => (
@@ -227,8 +230,17 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
                   type="number"
                   inputMode="decimal"
                   step={item.step}
-                  value={profile[item.key] || ''}
-                  onChange={(e) => setProfile({ ...profile, [item.key]: Number(e.target.value) })}
+                  value={item.key === 'bodyWeightKg'
+                    ? (bodyWeightText ?? (profile.bodyWeightKg ? String(kgToDisplay(profile.bodyWeightKg, unit)) : ''))
+                    : (profile[item.key] || '')}
+                  onChange={(e) => {
+                    if (item.key === 'bodyWeightKg') {
+                      setBodyWeightText(e.target.value);
+                      setProfile({ ...profile, bodyWeightKg: displayToKg(Number(e.target.value) || 0, unit) });
+                    } else {
+                      setProfile({ ...profile, [item.key]: Number(e.target.value) });
+                    }
+                  }}
                   className="w-full ft-bg border-2 ft-border p-3 rounded-2xl text-sm font-extrabold ft-text focus:outline-none focus:ft-border-accent transition-all text-center"
                 />
               </div>
@@ -323,6 +335,24 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
               ))}
             </div>
           </div>
+        </div>
+
+        {/* Weight unit */}
+        <div className="ft-card-bg p-5 rounded-3xl shadow-sm border ft-border space-y-3">
+          <p className="text-[11px] font-extrabold ft-sub uppercase tracking-widest ml-1">重量單位</p>
+          <div className="flex gap-2">
+            {(['kg', 'lb'] as WeightUnit[]).map((u) => (
+              <button key={u}
+                onClick={() => { saveUnit(u); setUnitState(u); setBodyWeightText(null); }}
+                aria-pressed={unit === u}
+                className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  unit === u ? 'ft-accent' : 'ft-bg ft-sub border ft-border'
+                }`}>
+                {u === 'kg' ? '公斤 kg' : '磅 lb'}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] ft-sub ml-1">只改顯示與輸入單位，紀錄一律以 kg 儲存，切換不影響既有數據。</p>
         </div>
 
         {/* Sync Status */}

@@ -37,6 +37,9 @@ import {
 } from './library';
 import { loadGeneratedTemplates } from './generator';
 import { nextCursorAfterSet } from './superset';
+import {
+  displayToKg, fmtWeight, kgToDisplay, loadUnit, prefillWeight, type WeightUnit,
+} from './units';
 
 type Tab = 'today' | 'history' | 'progress';
 
@@ -131,6 +134,12 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const [editingSet, setEditingSet] = useState<
     { sessionId: string; setId: string; weight: string; reps: string } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [unit, setUnit] = useState<WeightUnit>(() => loadUnit());
+  useEffect(() => {
+    const onUnit = () => setUnit(loadUnit());
+    window.addEventListener('ft2-unit-change', onUnit);
+    return () => window.removeEventListener('ft2-unit-change', onUnit);
+  }, []);
   const [bodyWeights, setBodyWeights] = useState<{ date: string; kg: number }[]>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem('ft2_body_weights') ?? '[]');
@@ -139,7 +148,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   });
   const [bodyWeightInput, setBodyWeightInput] = useState('');
   const addBodyWeight = () => {
-    const kg = Number(bodyWeightInput);
+    const kg = displayToKg(Number(bodyWeightInput), unit);
     if (!Number.isFinite(kg) || kg <= 0) return;
     const today = new Date().toISOString().slice(0, 10);
     const next = [...bodyWeights.filter((w) => w.date !== today), { date: today, kg }]
@@ -475,15 +484,17 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       ? (existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? '')
       : '';
     setInput({
-      weight: String(existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg ?? ''),
-      left: String(existing?.weightLeftKg ?? curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg ?? pairFallback),
-      right: String(existing?.weightRightKg ?? curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg ?? pairFallback),
+      weight: prefillWeight(existing?.weightKg ?? curPlanned?.targetWeightKg ?? lastSet?.weightKg, unit),
+      left: prefillWeight(existing?.weightLeftKg ?? curPlanned?.targetWeightLeftKg ?? lastSet?.weightLeftKg
+        ?? (pairFallback === '' ? null : Number(pairFallback)), unit),
+      right: prefillWeight(existing?.weightRightKg ?? curPlanned?.targetWeightRightKg ?? lastSet?.weightRightKg
+        ?? (pairFallback === '' ? null : Number(pairFallback)), unit),
       reps: String(existing?.reps ?? curPlanned?.targetReps ?? lastSet?.reps ?? ''),
       rpe: '',
       setType: 'normal',
       notes: '',
     });
-  }, [inputKey, active, curExercise, curPlanned, lastSet]);
+  }, [inputKey, active, curExercise, curPlanned, lastSet, unit]);
 
   const completeSet = () => {
     if (!active || !curExercise) return;
@@ -517,9 +528,9 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       exerciseNameZh: curExercise.nameZh,
       exerciseNameEn: curExercise.nameEn,
       setIndex: active.cursorSet,
-      weightKg: isPair ? null : (input.weight === '' ? null : Number(input.weight)),
-      weightLeftKg: isPair && input.left !== '' ? Number(input.left) : null,
-      weightRightKg: isPair && input.right !== '' ? Number(input.right) : null,
+      weightKg: isPair ? null : (input.weight === '' ? null : displayToKg(Number(input.weight), unit)),
+      weightLeftKg: isPair && input.left !== '' ? displayToKg(Number(input.left), unit) : null,
+      weightRightKg: isPair && input.right !== '' ? displayToKg(Number(input.right), unit) : null,
       reps: input.reps === '' ? null : Number(input.reps),
       durationSec: curPlanned?.targetDurationSec ?? null,
       rpe: input.rpe === '' ? null : Number(input.rpe),
@@ -710,7 +721,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
 
   const saveSetEdit = () => {
     if (!editingSet) return;
-    const weight = Number(editingSet.weight);
+    const weight = displayToKg(Number(editingSet.weight), unit);
     const reps = Number(editingSet.reps);
     if (!Number.isFinite(weight) || weight < 0 || !Number.isFinite(reps) || reps < 0) return;
     let updated: WorkoutSession | null = null;
@@ -1230,21 +1241,21 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             <p className="font-extrabold ft-text">
               第 {active.cursorSet + 1}／{curExercise.sets.length} 組
               {curPlanned?.targetReps != null && <span className="ft-sub">｜目標 {curPlanned.targetReps} 下</span>}
-              {lastSet && <span className="ft-sub">｜上次 {effectiveWeightKg(lastSet)}kg×{lastSet.reps ?? '-'}</span>}
+              {lastSet && <span className="ft-sub">｜上次 {fmtWeight(effectiveWeightKg(lastSet), unit)}×{lastSet.reps ?? '-'}</span>}
             </p>
             <div className="grid grid-cols-3 gap-2">
               {isDumbbellPairSlug(curExercise.exerciseSlug) || curPlanned?.targetWeightLeftKg != null ? (
                 <>
-                  {numField('左手 kg', input.left, (v) => setInput((prev) => ({ ...prev, left: v })))}
-                  {numField('右手 kg', input.right, (v) => setInput((prev) => ({ ...prev, right: v })))}
+                  {numField(`左手 ${unit}`, input.left, (v) => setInput((prev) => ({ ...prev, left: v })))}
+                  {numField(`右手 ${unit}`, input.right, (v) => setInput((prev) => ({ ...prev, right: v })))}
                 </>
               ) : (
                 numField(
                   weightModeForSlug(curExercise.exerciseSlug) === 'assisted'
-                    ? '輔助重量 kg'
+                    ? `輔助重量 ${unit}`
                     : weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight'
-                      ? '額外負重 kg'
-                      : '重量 kg',
+                      ? `額外負重 ${unit}`
+                      : `重量 ${unit}`,
                   input.weight,
                   (v) => setInput((prev) => ({ ...prev, weight: v })),
                 )
@@ -1254,12 +1265,12 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
             </div>
             {weightModeForSlug(curExercise.exerciseSlug) === 'assisted' && (
               <p className="text-xs font-bold text-amber-600">
-                輔助重量越大越輕鬆；實際負荷＝體重 {loadBodyWeightKg()}kg－輔助重量，進步是輔助越來越少。
+                輔助重量越大越輕鬆；實際負荷＝體重 {fmtWeight(loadBodyWeightKg(), unit)}－輔助重量，進步是輔助越來越少。
               </p>
             )}
             {weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight' && (
               <p className="text-xs font-bold ft-sub">
-                自體重動作：填額外負重，純自體重填 0；實際負荷＝體重 {loadBodyWeightKg()}kg＋額外負重。
+                自體重動作：填額外負重，純自體重填 0；實際負荷＝體重 {fmtWeight(loadBodyWeightKg(), unit)}＋額外負重。
               </p>
             )}
             <div className="flex gap-2 items-center flex-wrap">
@@ -1396,14 +1407,14 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
               const rec = active.sets.find(
                 (r) => r.exerciseSlug === curExercise.exerciseSlug && r.setIndex === j);
               const plannedKg = s.targetWeightLeftKg != null
-                ? `${s.targetWeightLeftKg}+${s.targetWeightRightKg ?? s.targetWeightLeftKg}`
-                : (s.targetWeightKg ?? '-');
+                ? `${kgToDisplay(s.targetWeightLeftKg, unit)}+${kgToDisplay(s.targetWeightRightKg ?? s.targetWeightLeftKg, unit)}`
+                : (s.targetWeightKg != null ? kgToDisplay(s.targetWeightKg, unit) : '-');
               return (
                 <div key={j} className={`flex justify-between rounded-lg px-3 py-1.5 text-sm font-bold ${j === active.cursorSet && !rec ? 'ft-accent-soft ft-accent-text' : 'ft-bg ft-sub'}`}>
                   <span>第 {j + 1} 組</span>
                   {rec
-                    ? <span>✓ {effectiveWeightKg(rec)}kg × {rec.reps ?? '-'}</span>
-                    : <span className="ft-sub">{plannedKg}kg × {s.targetReps ?? '-'}</span>}
+                    ? <span>✓ {fmtWeight(effectiveWeightKg(rec), unit)} × {rec.reps ?? '-'}</span>
+                    : <span className="ft-sub">{plannedKg}{unit} × {s.targetReps ?? '-'}</span>}
                 </div>
               );
             })}
@@ -1444,21 +1455,21 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                       <li key={r.id} className="flex items-center justify-between gap-2">
                         <span>
                           {r.exerciseNameZh} 第{r.setIndex + 1}組：
-                          {effectiveWeightKg(r)}kg × {r.reps ?? '-'}
+                          {fmtWeight(effectiveWeightKg(r), unit)} × {r.reps ?? '-'}
                           {r.setType !== 'normal' && `（${SET_TYPE_LABEL[r.setType]}）`}
                           {r.rpe != null && ` RPE ${r.rpe}`}
                         </span>
                         <button className="shrink-0 text-xs ft-accent-text underline"
                           onClick={() => setEditingSet({
                             sessionId: s.id, setId: r.id,
-                            weight: String(effectiveWeightKg(r)), reps: String(r.reps ?? ''),
+                            weight: prefillWeight(effectiveWeightKg(r), unit), reps: String(r.reps ?? ''),
                           })}>更正</button>
                       </li>
                     ))}
                   </ul>
                   {editingSet?.sessionId === s.id && (
                     <div className="flex gap-2 pt-1">
-                      <input type="number" inputMode="decimal" aria-label="更正重量 kg"
+                      <input type="number" inputMode="decimal" aria-label={`更正重量 ${unit}`}
                         value={editingSet.weight}
                         onChange={(e) => setEditingSet({ ...editingSet, weight: e.target.value })}
                         className="w-24 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
@@ -1497,7 +1508,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
           <div className="rounded-2xl ft-card-bg border ft-border p-4">
             <h3 className="font-extrabold ft-text mb-2">體重紀錄</h3>
             <div className="flex gap-2">
-              <input type="number" inputMode="decimal" placeholder="今日體重 kg"
+              <input type="number" inputMode="decimal" placeholder={`今日體重 ${unit}`}
                 value={bodyWeightInput} onChange={(e) => setBodyWeightInput(e.target.value)}
                 className="flex-1 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
               <button onClick={addBodyWeight}
@@ -1507,19 +1518,19 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
               <p className="mt-2 text-sm font-bold ft-sub">尚無體重紀錄</p>
             ) : (
               <p className="mt-2 text-sm font-bold ft-sub">
-                最新 {bodyWeights[bodyWeights.length - 1].kg}kg（{bodyWeights[bodyWeights.length - 1].date}）
+                最新 {fmtWeight(bodyWeights[bodyWeights.length - 1].kg, unit)}（{bodyWeights[bodyWeights.length - 1].date}）
                 {bodyWeights.length > 1 && (() => {
                   const first = bodyWeights[0];
                   const last = bodyWeights[bodyWeights.length - 1];
-                  const diff = Math.round((last.kg - first.kg) * 10) / 10;
-                  return `｜自 ${first.date} ${diff > 0 ? '+' : ''}${diff}kg`;
+                  const diff = Math.round((kgToDisplay(last.kg, unit) - kgToDisplay(first.kg, unit)) * 10) / 10;
+                  return `｜自 ${first.date} ${diff > 0 ? '+' : ''}${diff}${unit}`;
                 })()}
               </p>
             )}
             {bodyWeights.length > 1 && (
               <ul className="mt-1 space-y-0.5 text-xs font-bold ft-sub">
                 {[...bodyWeights].slice(-7).reverse().map((w) => (
-                  <li key={w.date}>{w.date}　{w.kg}kg</li>
+                  <li key={w.date}>{w.date}　{fmtWeight(w.kg, unit)}</li>
                 ))}
               </ul>
             )}
@@ -1567,7 +1578,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                         stroke="#4f46e5" width={36} />
                       <YAxis yAxisId="volume" orientation="right" fontSize={11}
                         stroke="#10b981" width={44} />
-                      <Tooltip formatter={(value, name) => [`${value} kg`, name]} />
+                      <Tooltip formatter={(value, name) => [`${kgToDisplay(Number(value), unit)} ${unit}`, name]} />
                       <Legend wrapperStyle={{ fontSize: 11, fontWeight: 700 }} />
                       <Bar yAxisId="volume" dataKey="volume" name="總量（右軸）"
                         fill="#10b981" fillOpacity={0.45} />
@@ -1590,7 +1601,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                   <YAxis fontSize={11} />
                   <Tooltip />
                   <Bar dataKey="sets" name="組數" fill="#4f46e5" />
-                  <Bar dataKey="volumeKg" name="噸位 kg" fill="#10b981" />
+                  <Bar dataKey="volumeKg" name={`總量 ${unit}`} fill="#10b981" />
                 </BarChart>
               </ResponsiveContainer>
             ) : <p className="font-bold ft-sub">尚無資料</p>}
@@ -1604,10 +1615,10 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                 <div key={pr.exerciseSlug} className="rounded-xl ft-bg p-3">
                   <p className="font-extrabold ft-text text-sm">{pr.nameZh}</p>
                   <p className="text-xs font-bold ft-sub whitespace-nowrap">
-                    最大 {pr.maxWeightKg}kg
+                    最大 {fmtWeight(pr.maxWeightKg, unit)}
                   </p>
                   <p className="text-xs font-bold ft-sub whitespace-nowrap">
-                    推估 1RM {pr.best1RM.toFixed(1)}kg
+                    推估 1RM {fmtWeight(Math.round(pr.best1RM * 10) / 10, unit)}
                   </p>
                   <p className="text-xs font-bold ft-sub">{pr.date}</p>
                 </div>
