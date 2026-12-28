@@ -30,7 +30,8 @@ import {
   type TrainingDay,
 } from './profile';
 import {
-  MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
+  MUSCLE_GROUPS, addCustomExercise, buildLibrary, loadCustomExercises,
+  similarExercises, toTemplateExercise,
   weightModeForSlug, isDumbbellPairSlug,
   type LibraryExercise, type MuscleGroup,
 } from './library';
@@ -123,6 +124,13 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const [authForm, setAuthForm] = useState({ email: '', password: '' });
   const [needPasswordSetup, setNeedPasswordSetup] = useState(pendingPasswordSetup);
   const [showQuestionnaire, setShowQuestionnaire] = useState(false);
+  const [customExercises, setCustomExercises] = useState<LibraryExercise[]>(() => loadCustomExercises());
+  const library = useMemo(() => [...LIBRARY, ...customExercises], [customExercises]);
+  const [customName, setCustomName] = useState('');
+  const [customMuscle, setCustomMuscle] = useState<MuscleGroup>('胸');
+  const [editingSet, setEditingSet] = useState<
+    { sessionId: string; setId: string; weight: string; reps: string } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [onboardDismissed, setOnboardDismissed] = useState(
     () => localStorage.getItem('ft2_onboard_dismissed') === '1');
   const [installDismissed, setInstallDismissed] = useState(
@@ -657,6 +665,48 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
     }
   };
 
+  // 歷史更正：刪整場（本機＋佇列＋雲端）或改單組重量／次數後重新同步
+  const deleteHistorySession = async (id: string) => {
+    setConfirmDeleteId(null);
+    setHistoryOpenId(null);
+    persist(sessions.filter((x) => x.id !== id));
+    saveQueue(loadQueue().filter((op) => op.sessionId !== id));
+    setQueueCount(loadQueue().length);
+    try {
+      const supabase = getSupabase();
+      if (supabase) await supabase.from('sessions').delete().eq('id', id);
+    } catch { /* 本機已刪；雲端殘留列下次拉取會再出現，需登入狀態下刪除 */ }
+  };
+
+  const saveSetEdit = () => {
+    if (!editingSet) return;
+    const weight = Number(editingSet.weight);
+    const reps = Number(editingSet.reps);
+    if (!Number.isFinite(weight) || weight < 0 || !Number.isFinite(reps) || reps < 0) return;
+    let updated: WorkoutSession | null = null;
+    const next = sessions.map((sess) => {
+      if (sess.id !== editingSet.sessionId) return sess;
+      updated = {
+        ...sess,
+        syncedAt: null,
+        sets: sess.sets.map((r) => {
+          if (r.id !== editingSet.setId) return r;
+          return r.weightLeftKg != null || r.weightRightKg != null
+            ? { ...r, weightKg: weight, weightLeftKg: weight / 2, weightRightKg: weight / 2, reps }
+            : { ...r, weightKg: weight, reps };
+        }),
+      };
+      return updated;
+    });
+    persist(next);
+    if (updated) {
+      queueSessionSync(updated);
+      setQueueCount(loadQueue().length);
+      void tryFlush();
+    }
+    setEditingSet(null);
+  };
+
   // 閒置自動結束：最後一筆紀錄後 30 分鐘無新增 → 結束時間定為最後一筆 +5 分鐘。
   // 開頁、回到前景與每 15 秒檢查一次（鎖屏期間計時器凍結，回到畫面立即補判定）。
   useEffect(() => {
@@ -821,7 +871,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
       }
     }
     return [...seen.entries()].map(([slug, nameZh]) => {
-      const lib = LIBRARY.find((e) => e.slug === slug);
+      const lib = library.find((e) => e.slug === slug);
       return { slug, nameZh: lib?.nameZh ?? nameZh, muscle: lib?.muscle ?? '功能性' as MuscleGroup };
     });
   }, [completed]);
@@ -1212,19 +1262,19 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
               <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl ft-muted-bg py-2 font-extrabold ft-sub">換動作</button>
             </div>
             {swapOpen && (() => {
-              const current = LIBRARY.find((e) => e.slug === curExercise.exerciseSlug);
+              const current = library.find((e) => e.slug === curExercise.exerciseSlug);
               const query = swapQuery.trim().toLowerCase();
               const inPlan = new Set(active.plan.map((e) => e.exerciseSlug));
               const list = query
-                ? LIBRARY.filter((e) => !inPlan.has(e.slug)
+                ? library.filter((e) => !inPlan.has(e.slug)
                   && (e.nameZh.includes(swapQuery.trim())
                     || e.nameEn.toLowerCase().includes(query)
                     || e.muscle.includes(swapQuery.trim())
                     || e.pattern.includes(swapQuery.trim())
                     || e.equipment.includes(swapQuery.trim())))
                 : swapTab === '推薦'
-                  ? similarExercises(LIBRARY, curExercise.exerciseSlug).filter((e) => !inPlan.has(e.slug))
-                  : LIBRARY.filter((e) => e.muscle === swapTab && !inPlan.has(e.slug));
+                  ? similarExercises(library, curExercise.exerciseSlug).filter((e) => !inPlan.has(e.slug))
+                  : library.filter((e) => e.muscle === swapTab && !inPlan.has(e.slug));
               return (
                 <div className="space-y-2">
                   <p className="text-xs font-extrabold ft-sub">
@@ -1264,6 +1314,43 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                         </span>
                       </button>
                     ))}
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <input value={customName} onChange={(e) => setCustomName(e.target.value)}
+                      placeholder="找不到？自建動作名稱"
+                      className="flex-1 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
+                    <select value={customMuscle}
+                      onChange={(e) => setCustomMuscle(e.target.value as MuscleGroup)}
+                      aria-label="自建動作肌群"
+                      className="rounded-xl border ft-border px-2 py-2 text-sm font-bold ft-text">
+                      {MUSCLE_GROUPS.map((m) => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                    <button disabled={!customName.trim()}
+                      onClick={() => {
+                        const entry = addCustomExercise(customName, customMuscle);
+                        // 登入時同步雲端動作庫，換裝置也找得到
+                        void (async () => {
+                          try {
+                            const supabase = getSupabase();
+                            const { data } = supabase
+                              ? await supabase.auth.getUser() : { data: { user: null } };
+                            if (supabase && data.user) {
+                              await supabase.from('exercises').upsert({
+                                user_id: data.user.id, slug: entry.slug,
+                                name_en: entry.nameEn, name_zh: entry.nameZh,
+                                muscle_group: entry.muscle, category: entry.pattern,
+                                equipment: entry.equipment,
+                              }, { onConflict: 'user_id,slug' });
+                            }
+                          } catch { /* 本機已存，雲端同步失敗不擋使用 */ }
+                        })();
+                        setCustomExercises(loadCustomExercises());
+                        setCustomName('');
+                        swapExercise(entry);
+                      }}
+                      className="rounded-xl ft-accent px-3 py-2 text-sm font-extrabold disabled:opacity-40">
+                      新增並換上
+                    </button>
                   </div>
                 </div>
               );
@@ -1318,16 +1405,54 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                 </p>
               </button>
               {historyOpenId === s.id && (
-                <ul className="mt-2 space-y-1 text-sm font-bold ft-sub">
-                  {s.sets.map((r) => (
-                    <li key={r.id}>
-                      {r.exerciseNameZh} 第{r.setIndex + 1}組：
-                      {effectiveWeightKg(r)}kg × {r.reps ?? '-'}
-                      {r.setType !== 'normal' && `（${SET_TYPE_LABEL[r.setType]}）`}
-                      {r.rpe != null && ` RPE ${r.rpe}`}
-                    </li>
-                  ))}
-                </ul>
+                <div className="mt-2 space-y-1">
+                  <ul className="space-y-1 text-sm font-bold ft-sub">
+                    {s.sets.map((r) => (
+                      <li key={r.id} className="flex items-center justify-between gap-2">
+                        <span>
+                          {r.exerciseNameZh} 第{r.setIndex + 1}組：
+                          {effectiveWeightKg(r)}kg × {r.reps ?? '-'}
+                          {r.setType !== 'normal' && `（${SET_TYPE_LABEL[r.setType]}）`}
+                          {r.rpe != null && ` RPE ${r.rpe}`}
+                        </span>
+                        <button className="shrink-0 text-xs ft-accent-text underline"
+                          onClick={() => setEditingSet({
+                            sessionId: s.id, setId: r.id,
+                            weight: String(effectiveWeightKg(r)), reps: String(r.reps ?? ''),
+                          })}>更正</button>
+                      </li>
+                    ))}
+                  </ul>
+                  {editingSet?.sessionId === s.id && (
+                    <div className="flex gap-2 pt-1">
+                      <input type="number" inputMode="decimal" aria-label="更正重量 kg"
+                        value={editingSet.weight}
+                        onChange={(e) => setEditingSet({ ...editingSet, weight: e.target.value })}
+                        className="w-24 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
+                      <input type="number" inputMode="numeric" aria-label="更正次數"
+                        value={editingSet.reps}
+                        onChange={(e) => setEditingSet({ ...editingSet, reps: e.target.value })}
+                        className="w-20 rounded-xl border ft-border px-3 py-2 text-sm font-bold ft-text" />
+                      <button onClick={saveSetEdit}
+                        className="rounded-xl ft-accent px-3 py-2 text-sm font-extrabold">儲存更正</button>
+                      <button onClick={() => setEditingSet(null)}
+                        className="rounded-xl ft-muted-bg px-3 py-2 text-sm font-extrabold ft-text">取消</button>
+                    </div>
+                  )}
+                  {confirmDeleteId === s.id ? (
+                    <div className="flex gap-2 pt-1">
+                      <button onClick={() => void deleteHistorySession(s.id)}
+                        className="rounded-xl bg-red-600 px-3 py-2 text-sm font-extrabold text-white">
+                        確定刪除整場（無法復原）
+                      </button>
+                      <button onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-xl ft-muted-bg px-3 py-2 text-sm font-extrabold ft-text">取消</button>
+                    </div>
+                  ) : (
+                    <button onClick={() => setConfirmDeleteId(s.id)}
+                      className="pt-1 text-xs font-extrabold text-red-600 underline">刪除整場紀錄</button>
+                  )}
+                </div>
               )}
             </div>
           ))}

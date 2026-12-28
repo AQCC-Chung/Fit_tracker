@@ -52,6 +52,22 @@ export const DEFAULT_PROFILE: UserProfile = {
 
 const PROFILE_KEY = 'ft2_profile';
 
+/** 是否已存過個人檔案（問卷或設定頁）。未存過＝新使用者，問卷用中性預設。 */
+export function hasSavedProfile(): boolean {
+  return localStorage.getItem(PROFILE_KEY) != null;
+}
+
+/** 新使用者問卷中性預設：不帶任何人的身體數據與傷病假設。 */
+export const NEUTRAL_PROFILE: UserProfile = {
+  ...DEFAULT_PROFILE,
+  bodyWeightKg: 65,
+  heightCm: 170,
+  age: 30,
+  experience: 'beginner',
+  avoid: [],
+  trainingDays: [],
+};
+
 export function loadProfile(): UserProfile {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);

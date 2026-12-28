@@ -5,7 +5,7 @@ import {
 } from './generator';
 import { generateSchedule, scheduleKey } from './logic';
 import {
-  loadProfile, saveProfile, weeklyPlanFromProfile, type UserProfile,
+  hasSavedProfile, loadProfile, NEUTRAL_PROFILE, saveProfile, weeklyPlanFromProfile, type UserProfile,
 } from './profile';
 import { loadSchedule, saveSchedule } from './store';
 import { getSupabase } from './supabaseClient';
@@ -175,7 +175,7 @@ async function applyPlan(form: UserProfile, plan: GeneratedPlan): Promise<string
 }
 
 const QuestionnaireModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const [form, setForm] = useState<UserProfile>(() => loadProfile());
+  const [form, setForm] = useState<UserProfile>(() => (hasSavedProfile() ? loadProfile() : NEUTRAL_PROFILE));
   const [dayCount, setDayCount] = useState<number>(() =>
     Math.min(6, Math.max(2, loadProfile().trainingDays.length || 3)));
   const [weekdays, setWeekdays] = useState<number[]>(() =>

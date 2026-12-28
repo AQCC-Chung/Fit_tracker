@@ -342,3 +342,37 @@ export function toTemplateExercise(
     })),
   };
 }
+
+/** 使用者自建動作：本機儲存，換動作清單一併顯示；登入時另同步雲端 exercises。 */
+const CUSTOM_KEY = 'ft2_custom_exercises';
+
+export function loadCustomExercises(): LibraryExercise[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as LibraryExercise[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((e) => e && typeof e.slug === 'string' && typeof e.nameZh === 'string'
+      && (MUSCLE_GROUPS as readonly string[]).includes(e.muscle));
+  } catch {
+    return [];
+  }
+}
+
+export function addCustomExercise(nameZh: string, muscle: MuscleGroup): LibraryExercise {
+  const entry: LibraryExercise = {
+    slug: `custom-${Date.now().toString(36)}`,
+    nameZh: nameZh.trim(),
+    nameEn: nameZh.trim(),
+    muscle,
+    pattern: '自建動作',
+    equipment: '',
+    restSeconds: 90,
+    defaultReps: 10,
+    weightMode: 'external',
+    template: null,
+  };
+  const next = [...loadCustomExercises(), entry];
+  localStorage.setItem(CUSTOM_KEY, JSON.stringify(next));
+  return entry;
+}
