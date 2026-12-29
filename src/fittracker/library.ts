@@ -219,6 +219,7 @@ const NEW_EXERCISES: NewRow[] = [
   ['plank', '棒式', 'Plank', '核心', '抗伸展', '自體重', 60, 1],
   ['side-plank', '側棒式', 'Side Plank', '核心', '抗側屈', '自體重', 45, 1],
   ['cable-woodchopper', '滑輪伐木', 'Cable Woodchopper', '核心', '旋轉', '滑輪', 60, 12],
+  ['torso-rotation-machine', '軀幹旋轉機', 'Torso Rotation Machine', '核心', '旋轉', '器械', 45, 12],
   // 徒手／居家補充（產生器器材收緊後補齊動作池）
   ['diamond-push-up', '鑽石伏地挺身', 'Diamond Push-Up', '三頭', '下壓', '自體重', 60, 12],
   ['pike-push-up', '派克伏地挺身', 'Pike Push-Up', '肩', '推舉', '自體重', 60, 10],
