@@ -30,7 +30,7 @@ import {
   type TrainingDay,
 } from './profile';
 import {
-  MUSCLE_GROUPS, addCustomExercise, buildLibrary, loadCustomExercises,
+  EXERCISE_ALIASES, MUSCLE_GROUPS, addCustomExercise, buildLibrary, loadCustomExercises,
   similarExercises, toTemplateExercise,
   weightModeForSlug, isDumbbellPairSlug,
   type LibraryExercise, type MuscleGroup,
@@ -1361,7 +1361,9 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                     || e.nameEn.toLowerCase().includes(query)
                     || e.muscle.includes(swapQuery.trim())
                     || e.pattern.includes(swapQuery.trim())
-                    || e.equipment.includes(swapQuery.trim())))
+                    || e.equipment.includes(swapQuery.trim())
+                    || Object.entries(EXERCISE_ALIASES).some(
+                      ([alias, slug]) => slug === e.slug && alias.includes(swapQuery.trim()))))
                 : swapTab === '推薦'
                   ? similarExercises(library, curExercise.exerciseSlug).filter((e) => !inPlan.has(e.slug))
                   : library.filter((e) => e.muscle === swapTab && !inPlan.has(e.slug));
