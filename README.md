@@ -65,3 +65,18 @@ curl -s -o /dev/null -w '%{http_code}' \
   'https://<你的專案>.supabase.co/rest/v1/templates?select=slug&limit=1' \
   -H 'apikey: <你的 anon key>'
 ```
+
+## 新增／自建動作補齊流程
+
+新增動作必須欄位完整才進動作庫，流程固化於 `src/fittracker/library.ts`：
+
+1. 先查別名與既有動作（如「腿部伸展機」＝坐姿腿屈伸
+   `seated-leg-extension`、「腿部彎舉機」＝坐姿腿彎舉
+   `seated-leg-curl`），命中直接用既有完整條目，不建重複 custom。
+2. 真正的新動作由 `completeCustomExercise` 補齊中英文名、肌群、模式、
+   器材、休息秒數、預設次數與重量語意；`validateExerciseEntry`
+   檢查缺欄位，半成品不允許寫入。
+3. 本機舊 custom 條目讀取時自動修復缺欄位。
+4. 登入時同步雲端 `exercises`（欄位以 `supabase/setup.sql` 為準：
+   slug、name_en、name_zh、category、equipment、
+   default_rest_seconds、notes_zh）。

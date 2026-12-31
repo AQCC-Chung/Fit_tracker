@@ -264,6 +264,88 @@ const NEW_EXERCISES: NewRow[] = [
   ['stair-climber', '登階機', 'Stair Climber', '功能性', '有氧', '器械', 60, 1],
 ];
 
+/**
+ * 新增動作補齊流程（固化規則，2026-12-30）：
+ * 1. 先查別名／既有動作：同義名稱（如「腿部伸展機」＝坐姿腿屈伸）
+ *    直接回傳既有完整動作，不建立重複的 custom 條目。
+ * 2. 真正的新動作：依名稱關鍵字推斷器材／模式，補齊
+ *    nameEn、pattern、equipment、restSeconds、defaultReps、weightMode，
+ *    缺欄位由 validateExerciseEntry 擋下，不允許半成品進動作庫。
+ * 3. 本機舊 custom 條目讀取時自動修復缺欄位（loadCustomExercises）。
+ */
+export const EXERCISE_ALIASES: Record<string, string> = {
+  '腿部伸展機': 'seated-leg-extension',
+  '腿伸展機': 'seated-leg-extension',
+  '坐姿腿伸展': 'seated-leg-extension',
+  '腿部彎舉機': 'seated-leg-curl',
+  '腿彎舉機': 'seated-leg-curl',
+  '坐姿腿彎舉機': 'seated-leg-curl',
+  '軀幹旋轉機': 'torso-rotation-machine',
+  '軀幹轉體機': 'torso-rotation-machine',
+};
+
+export const normalizeExerciseName = (name: string): string =>
+  name.trim().replace(/[\s　]/g, '').toLowerCase();
+
+/** 依名稱（或別名）找既有動作；找不到回 null。 */
+export function findExerciseByName(
+  library: LibraryExercise[], name: string,
+): LibraryExercise | null {
+  const key = normalizeExerciseName(name);
+  const aliasSlug = EXERCISE_ALIASES[name.trim()] ?? EXERCISE_ALIASES[key];
+  if (aliasSlug) {
+    const hit = library.find((e) => e.slug === aliasSlug);
+    if (hit) return hit;
+  }
+  return library.find((e) => normalizeExerciseName(e.nameZh) === key
+    || normalizeExerciseName(e.nameEn) === key) ?? null;
+}
+
+/** 動作完整性檢查：回傳缺漏欄位清單，空陣列＝完整。 */
+export function validateExerciseEntry(e: Partial<LibraryExercise>): string[] {
+  const missing: string[] = [];
+  if (!e.slug?.trim()) missing.push('slug');
+  if (!e.nameZh?.trim()) missing.push('nameZh');
+  if (!e.nameEn?.trim()) missing.push('nameEn');
+  if (!e.muscle || !(MUSCLE_GROUPS as readonly string[]).includes(e.muscle)) missing.push('muscle');
+  if (!e.pattern?.trim() || e.pattern === '自建動作') missing.push('pattern');
+  if (!e.equipment?.trim()) missing.push('equipment');
+  if (!e.restSeconds || e.restSeconds <= 0) missing.push('restSeconds');
+  if (!e.defaultReps || e.defaultReps <= 0) missing.push('defaultReps');
+  if (!e.weightMode) missing.push('weightMode');
+  return missing;
+}
+
+const EQUIPMENT_HINTS: [RegExp, string, string][] = [
+  [/啞鈴/, '啞鈴', '自由重量'], [/槓鈴|槓/, '槓鈴', '自由重量'],
+  [/滑輪|纜繩|繩索/, '滑輪', '滑輪'], [/史密斯/, '史密斯', '器械'],
+  [/壺鈴/, '壺鈴', '自由重量'], [/機|器械/, '器械', '器械'],
+];
+
+/** 補齊自建動作全部欄位（不寫入儲存，供 add 與修復共用）。 */
+export function completeCustomExercise(
+  nameZh: string, muscle: MuscleGroup, equipment?: string,
+): LibraryExercise {
+  const name = nameZh.trim();
+  const hint = EQUIPMENT_HINTS.find(([re]) => re.test(name));
+  const equip = equipment?.trim() || hint?.[1] || '器械';
+  const entry: LibraryExercise = {
+    slug: `custom-${Date.now().toString(36)}`,
+    nameZh: name,
+    nameEn: name,
+    muscle,
+    pattern: equip === '器械' || equip === '滑輪' ? 'Isolation' : '自由重量',
+    equipment: equip,
+    restSeconds: 90,
+    defaultReps: 10,
+    weightMode: 'external',
+    template: null,
+  };
+  const missing = validateExerciseEntry(entry);
+  if (missing.length) throw new Error(`自建動作缺欄位：${missing.join('、')}`);
+  return entry;
+}
+
 export function buildLibrary(seedExercises: TemplateExercise[]): LibraryExercise[] {
   const out: LibraryExercise[] = [];
   const seen = new Set<string>();
@@ -353,26 +435,35 @@ export function loadCustomExercises(): LibraryExercise[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as LibraryExercise[];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((e) => e && typeof e.slug === 'string' && typeof e.nameZh === 'string'
-      && (MUSCLE_GROUPS as readonly string[]).includes(e.muscle));
+    return parsed
+      .filter((e) => e && typeof e.slug === 'string' && typeof e.nameZh === 'string'
+        && (MUSCLE_GROUPS as readonly string[]).includes(e.muscle))
+      .map((e) => {
+        // 舊版半成品自動補齊：pattern/equipment/nameEn 缺漏時依名稱推斷
+        if (!validateExerciseEntry(e).length) return e;
+        const completed = completeCustomExercise(e.nameZh, e.muscle, e.equipment || undefined);
+        return {
+          ...completed, slug: e.slug,
+          nameEn: e.nameEn?.trim() || completed.nameEn,
+          restSeconds: e.restSeconds > 0 ? e.restSeconds : completed.restSeconds,
+          defaultReps: e.defaultReps > 0 ? e.defaultReps : completed.defaultReps,
+        };
+      });
   } catch {
     return [];
   }
 }
 
-export function addCustomExercise(nameZh: string, muscle: MuscleGroup): LibraryExercise {
-  const entry: LibraryExercise = {
-    slug: `custom-${Date.now().toString(36)}`,
-    nameZh: nameZh.trim(),
-    nameEn: nameZh.trim(),
-    muscle,
-    pattern: '自建動作',
-    equipment: '',
-    restSeconds: 90,
-    defaultReps: 10,
-    weightMode: 'external',
-    template: null,
-  };
+export function addCustomExercise(
+  nameZh: string, muscle: MuscleGroup, equipment?: string,
+  library: LibraryExercise[] = [],
+): LibraryExercise {
+  // 別名／既有動作直接回傳完整條目，不建立重複 custom
+  const existing = findExerciseByName(library, nameZh)
+    ?? loadCustomExercises().find(
+      (e) => normalizeExerciseName(e.nameZh) === normalizeExerciseName(nameZh));
+  if (existing) return existing;
+  const entry = completeCustomExercise(nameZh, muscle, equipment);
   const next = [...loadCustomExercises(), entry];
   localStorage.setItem(CUSTOM_KEY, JSON.stringify(next));
   return entry;

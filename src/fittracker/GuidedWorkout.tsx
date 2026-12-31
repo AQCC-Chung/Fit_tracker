@@ -132,6 +132,7 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
   const library = useMemo(() => [...LIBRARY, ...customExercises], [customExercises]);
   const [customName, setCustomName] = useState('');
   const [customMuscle, setCustomMuscle] = useState<MuscleGroup>('胸');
+  const [customEquipment, setCustomEquipment] = useState('器械');
   const [editingSet, setEditingSet] = useState<
     { sessionId: string; setId: string; weight: string; reps: string } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -1414,9 +1415,16 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                       className="rounded-xl border ft-border px-2 py-2 text-sm font-bold ft-text">
                       {MUSCLE_GROUPS.map((m) => <option key={m} value={m}>{m}</option>)}
                     </select>
+                    <select value={customEquipment}
+                      onChange={(e) => setCustomEquipment(e.target.value)}
+                      aria-label="自建動作器材"
+                      className="rounded-xl border ft-border px-2 py-2 text-sm font-bold ft-text">
+                      {['器械', '滑輪', '啞鈴', '槓鈴', '史密斯', '自體重'].map(
+                        (m) => <option key={m} value={m}>{m}</option>)}
+                    </select>
                     <button disabled={!customName.trim()}
                       onClick={() => {
-                        const entry = addCustomExercise(customName, customMuscle);
+                        const entry = addCustomExercise(customName, customMuscle, customEquipment, library);
                         // 登入時同步雲端動作庫，換裝置也找得到
                         void (async () => {
                           try {
@@ -1427,8 +1435,9 @@ const GuidedWorkout: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSetting
                               await supabase.from('exercises').upsert({
                                 user_id: data.user.id, slug: entry.slug,
                                 name_en: entry.nameEn, name_zh: entry.nameZh,
-                                muscle_group: entry.muscle, category: entry.pattern,
-                                equipment: entry.equipment,
+                                category: entry.pattern, equipment: entry.equipment,
+                                default_rest_seconds: entry.restSeconds,
+                                notes_zh: `${entry.nameZh}｜${entry.muscle}｜${entry.pattern}｜${entry.equipment}`, 
                               }, { onConflict: 'user_id,slug' });
                             }
                           } catch { /* 本機已存，雲端同步失敗不擋使用 */ }
